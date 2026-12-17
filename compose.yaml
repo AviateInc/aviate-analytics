@@ -1,0 +1,92 @@
+name: aviate-analytics
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: analytics
+      POSTGRES_USER: analytics
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U analytics -d analytics']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+  migrate:
+    image: aviate-analytics:local
+    build: .
+    command: [npm, run, 'db:migrate']
+    environment: &db-env
+      PGHOST: postgres
+      PGUSER: analytics
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: analytics
+    depends_on:
+      postgres:
+        condition: service_healthy
+  worker:
+    image: aviate-analytics:local
+    command: [npm, run, worker]
+    environment:
+      <<: *db-env
+      REDIS_URL: redis://redis:6379
+      DATA_MODE: demo
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+  qw-import:
+    profiles: [quotewerks]
+    image: aviate-analytics:local
+    build: .
+    command: [node, --import, tsx, server/qw-sql/ingest.ts]
+    environment: *db-env
+    env_file:
+      - path: ./.env.local
+        required: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    image: aviate-analytics:local
+    command: [npm, run, api]
+    environment:
+      <<: *db-env
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
+      REDIS_URL: redis://redis:6379
+      DATA_MODE: demo
+      API_HOST: 0.0.0.0
+    depends_on:
+      worker:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:4000/health").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+  web:
+    image: aviate-analytics:local
+    ports:
+      - '127.0.0.1:${WEB_PORT:-3000}:3000'
+    environment:
+      API_URL: http://api:4000
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
+      DATA_MODE: demo
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  postgres-data:
