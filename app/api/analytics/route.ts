@@ -1,10 +1,16 @@
 export async function GET(request:Request){
-  if(process.env.DATA_MODE!=='demo'||!process.env.API_URL||!process.env.API_TOKEN) return Response.json({error:'Demo API not configured'}, {status:503});
+  if(!process.env.API_URL||!process.env.API_TOKEN) return Response.json({error:'Analytics API not configured'}, {status:503});
   const url=new URL('/api/v1/analytics',process.env.API_URL);
   const params=new URL(request.url).searchParams;
-  url.searchParams.set('from',params.get('from')??'');url.searchParams.set('to',params.get('to')??'');
+  for (const name of ['from', 'to', 'awardFrom', 'awardTo', 'purchaseFrom', 'purchaseTo', 'asOf']) {
+    const value = params.get(name);
+    if (value !== null) url.searchParams.set(name, value);
+  }
   try {
-    const result=await fetch(url,{headers:{Authorization:`Bearer ${process.env.API_TOKEN}`},cache:'no-store',signal:AbortSignal.timeout(8000)});
+    const headers = new Headers({Authorization:`Bearer ${process.env.API_TOKEN}`});
+    const management = request.headers.get('x-analytics-management');
+    if (management) headers.set('X-Analytics-Management', management);
+    const result=await fetch(url,{headers,cache:'no-store',signal:AbortSignal.timeout(15000)});
     return new Response(await result.text(),{status:result.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
   } catch { return Response.json({error:'Analytics API unavailable'},{status:503}); }
 }

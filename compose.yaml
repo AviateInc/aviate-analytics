@@ -58,14 +58,27 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+  qw-nightly:
+    profiles: [quotewerks-nightly]
+    image: aviate-analytics:local
+    command: [node, --import, tsx, server/qw-sql/nightly.ts]
+    environment: *db-env
+    env_file:
+      - path: ./.env.local
+        required: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
   api:
     image: aviate-analytics:local
     command: [npm, run, api]
     environment:
       <<: *db-env
       API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
+      ANALYTICS_MANAGEMENT_TOKEN: ${ANALYTICS_MANAGEMENT_TOKEN:-}
       REDIS_URL: redis://redis:6379
-      DATA_MODE: demo
+      DATA_MODE: ${DATA_MODE:-demo}
       API_HOST: 0.0.0.0
     depends_on:
       worker:
@@ -83,7 +96,6 @@ services:
     environment:
       API_URL: http://api:4000
       API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
-      DATA_MODE: demo
     depends_on:
       api:
         condition: service_healthy

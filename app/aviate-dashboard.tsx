@@ -1,0 +1,225 @@
+﻿'use client';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Activity, ArrowDownToLine, BarChart3, CalendarDays, Database, LayoutDashboard, ListFilter, LockKeyhole, RefreshCw, Users, Wallet } from 'lucide-react';
+import type { AviateReport, DateRange, Outcome, ReportPeriods } from '../server/aviate-reporting';
+import SpecialistPerformance from './specialist-performance';
+import ThemeToggle from './theme-toggle';
+
+const destinations = [
+  { name: 'Overview', icon: LayoutDashboard }, { name: 'Quotes', icon: ListFilter },
+  { name: 'Agencies', icon: Users }, { name: 'BPA purchases', icon: Wallet },
+  { name: 'Specialists', icon: Users }, { name: 'Management', icon: LockKeyhole }, { name: 'Data quality', icon: Database },
+] as const;
+const labels: Record<Outcome, string> = {
+  open: 'Open', approved: 'Approved / submitted', sourcesSought: 'Sources sought', awarded: 'Awarded',
+  dead: 'Dead / lost', expired: 'Timed-out loss', withdrawn: 'Withdrawn', review: 'Needs review',
+};
+const classes: Record<Outcome, string> = {
+  open: 'open', approved: 'open', sourcesSought: 'unclassified', awarded: 'won',
+  dead: 'lost', expired: 'lost', withdrawn: 'passed', review: 'unclassified',
+};
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+const numbers = new Intl.NumberFormat('en-US');
+const currency = (cents: number | null) => cents === null ? '—' : dollars.format(cents / 100);
+const count = (n: number | null) => n === null ? '—' : numbers.format(n);
+const percent = (n: number | null) => n === null ? '—' : (n * 100).toFixed(1) + '%';
+const monthLabel = (value: string) => new Date(value + '-02T00:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const periodLabel = (period: DateRange) => period.from + ' to ' + period.to;
+
+function DateFields({ label, value, update }: { label: string; value: DateRange; update: (value: DateRange) => void }) {
+  return <fieldset className="report-dates"><legend>{label}</legend>
+    <label>From<input aria-label={label + ' from'} type="date" value={value.from} max={value.to} onChange={e => update({ ...value, from: e.target.value })} required /></label>
+    <label>To<input aria-label={label + ' to'} type="date" value={value.to} min={value.from} onChange={e => update({ ...value, to: e.target.value })} required /></label>
+  </fieldset>;
+}
+
+export default function AviateDashboard({ initial }: { initial: AviateReport }) {
+  const [view, setView] = useState<(typeof destinations)[number]['name']>('Overview');
+  const [report, setReport] = useState(initial);
+  const [periods, setPeriods] = useState(initial.periods);
+  const [credential, setCredential] = useState('');
+  const [secret, setSecret] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [outcome, setOutcome] = useState<Outcome | 'all'>('all');
+  const [limit, setLimit] = useState(100);
+
+  const filtered = useMemo(() => report.quotes.filter(row => (outcome === 'all' || row.outcome === outcome)
+    && [row.base, row.number, row.agency, row.sourceStatus].some(value => value.toLowerCase().includes(search.trim().toLowerCase()))), [report.quotes, search, outcome]);
+  const unavailable = report.evidenceUnavailable;
+  const orderMoney = (value: number) => currency(unavailable ? null : value);
+  const orderCount = (value: number) => count(unavailable ? null : value);
+  const awardRevenue = report.finance.missingValues ? 'Known pretax values' : 'Pretax purchase subtotal';
+
+  async function load(next: ReportPeriods, access = credential) {
+    setBusy(true);
+    setError('');
+    const query = new URLSearchParams({
+      from: next.cohort.from, to: next.cohort.to, awardFrom: next.awards.from, awardTo: next.awards.to,
+      purchaseFrom: next.purchases.from, purchaseTo: next.purchases.to, asOf: next.asOf,
+    });
+    try {
+      const response = await fetch('/api/analytics?' + query, {
+        headers: access ? { 'X-Analytics-Management': access } : {}, cache: 'no-store',
+      });
+      if (!response.ok) throw new Error((await response.json()).error || 'Could not load reporting data');
+      const result: { reporting?: AviateReport } = await response.json();
+      if (!result.reporting) throw new Error('The QuoteWerks report is unavailable');
+      setReport(result.reporting);
+      setLimit(100);
+      return true;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not load reporting data');
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  function apply(e: FormEvent) { e.preventDefault(); void load(periods); }
+  async function unlock(e: FormEvent) {
+    e.preventDefault();
+    if (await load(report.periods, secret)) { setCredential(secret); setSecret(''); }
+  }
+  function lock() { setCredential(''); setSecret(''); void load(report.periods, ''); }
+  function accessPanel(description: string) {
+    return <section className="card"><div className="card-heading"><div><h2>Management access</h2><p>{description}</p></div></div>
+      <form className="management-form" onSubmit={unlock}><label>Management key<input type="password" autoComplete="off" required value={secret}
+        onChange={e => setSecret(e.target.value)} /></label><button className="primary" disabled={busy}>Unlock reports</button></form></section>;
+  }
+  function exportQuotes() {
+    const escape = (value: string | number | null) => {
+      const safe = typeof value === 'string' && /^(\s*[=+@-]|[\t\r\n])/.test(value) ? "'" + value : String(value ?? '');
+      return '"' + safe.replaceAll('"', '""') + '"';
+    };
+    const csv = ['file,document,agency,creation_date,outcome,source_status,quote_subtotal_cents',
+      ...filtered.map(row => [row.base, row.number, row.agency, row.created, labels[row.outcome], row.sourceStatus, row.value].map(escape).join(','))].join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'aviate-quotewerks-quotes.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return <div className="shell">
+    <aside className="sidebar">
+      <div className="brand"><img src="/aviate-gold.png" alt="Aviate" /><span>ANALYTICS<small>AVIATE ENTERPRISES, INC.</small></span></div>
+      <div className="nav-label">REPORTS</div>
+      <nav aria-label="Reporting navigation">{destinations.map(({ name, icon: Icon }) =>
+        <button key={name} className={view === name ? 'nav active' : 'nav'} aria-current={view === name ? 'page' : undefined}
+          onClick={() => { setView(name); setError(''); }}><Icon size={18} />{name}</button>)}</nav>
+      <div className="side-bottom"><div className="side-source"><span className="source-icon"><Database size={18}/></span>
+        <div><strong>QuoteWerks Desktop</strong><small><i />Imported snapshot</small></div></div></div>
+    </aside>
+    <div className="workspace">
+      <header className="topbar"><div>Contracting intelligence <span className="breadcrumb">/ {view}</span></div>
+        <div className="top-actions"><span className="demo-badge"><i />QuoteWerks data</span><ThemeToggle />
+          <button className="icon-button" aria-label="Refresh analytics" disabled={busy} onClick={() => void load(report.periods)}><RefreshCw size={18} /></button></div>
+      </header>
+      <main>
+        <div className="page-head"><div><h1>{view === 'Overview' ? 'Performance overview' : view}</h1>
+          <p>{report.coverage ? 'Source documents through ' + report.coverage : 'Source document date unavailable'}
+            {report.importedAt ? ' • Imported ' + new Date(report.importedAt).toLocaleDateString() : ''}</p></div></div>
+        {unavailable && <div className="notice" role="status"><strong>Award evidence unavailable.</strong> This snapshot has order-type documents without a qualifying Order status. Win rates and order totals are unavailable.</div>}
+        {error && <div className="notice" role="alert">{error}</div>}
+        {view !== 'Data quality' && <form onSubmit={apply} className="report-periods">
+          {(['cohort', 'awards', 'purchases'] as const).map((key, index) => <DateFields key={key}
+            label={['Quote creation period', 'Award period', 'Purchase period'][index]} value={periods[key]}
+            update={value => setPeriods(current => ({ ...current, [key]: value }))} />)}
+          <label className="report-as-of">Outcomes as of<input type="date" value={periods.asOf}
+            onChange={e => setPeriods(current => ({ ...current, asOf: e.target.value }))} required /></label>
+          <button className="primary" type="submit" disabled={busy}>{busy ? 'Loading…' : 'Apply dates'}</button>
+        </form>}
+        {view === 'Overview' && <>
+          <div className="metrics">{[
+            { label: 'Unique opportunities', value: count(report.cohort.total), detail: periodLabel(report.periods.cohort), icon: ListFilter },
+            { label: 'Unique awards received', value: orderCount(report.awards), detail: periodLabel(report.periods.awards), icon: Activity },
+            { label: 'Creation-cohort win rate', value: percent(report.cohort.winRate), detail: count(report.cohort.eligible) + ' eligible opportunities', icon: BarChart3 },
+            { label: 'Order value', value: orderMoney(report.finance.orderValue), detail: awardRevenue, icon: Wallet },
+            { label: 'Total profit', value: orderMoney(report.finance.profit), detail: 'QuoteWerks order profit', icon: Wallet },
+            { label: 'Weighted margin', value: percent(report.finance.weightedMargin), detail: 'Profit divided by eligible order value', icon: BarChart3 },
+            { label: 'Simple average margin', value: percent(report.finance.averageMargin), detail: 'Mean order margin', icon: BarChart3 },
+            { label: 'Open over 30 days', value: count(report.cohort.agedOpen), detail: 'As of ' + report.periods.asOf, icon: CalendarDays },
+          ].map(({ label, value, detail, icon: Icon }) => <section className="metric" key={label}><div><p>{label}</p><Icon size={18} /></div><strong>{value}</strong><small>{detail}</small></section>)}</div>
+          <section className="card table-card"><div className="card-heading"><div><h2>Monthly reporting</h2><p>Each measure uses its selected period. A dash marks a month outside that measure’s period or an unavailable result.</p></div></div>
+            <div className="table-scroll"><table><thead><tr><th>Month</th><th>Opportunities created</th><th>Cohort wins</th><th>Cohort win rate</th><th>Awards received</th><th>Purchases</th><th>Order value</th><th>Profit</th><th>Weighted margin</th></tr></thead>
+              <tbody>{report.monthly.map(row => {
+                const covers = (range: DateRange) => range.from.slice(0, 7) <= row.month && row.month <= range.to.slice(0, 7);
+                const cohortMonth = covers(report.periods.cohort);
+                const awardMonth = covers(report.periods.awards);
+                const purchaseMonth = covers(report.periods.purchases);
+                return <tr key={row.month}><th scope="row">{monthLabel(row.month)}</th><td>{count(cohortMonth ? row.total : null)}</td>
+                  <td>{cohortMonth ? orderCount(row.counts.awarded) : '—'}</td><td>{percent(cohortMonth ? row.winRate : null)}</td>
+                  <td>{awardMonth ? orderCount(row.awards) : '—'}</td><td>{purchaseMonth ? orderCount(row.purchases) : '—'}</td>
+                  <td>{purchaseMonth ? orderMoney(row.orderValue) : '—'}</td><td>{purchaseMonth ? orderMoney(row.profit) : '—'}</td>
+                  <td>{percent(purchaseMonth ? row.weightedMargin : null)}</td></tr>;
+              })}</tbody></table>{!report.monthly.length && <p className="no-results">No records in the selected periods.</p>}</div>
+          </section>
+          <section className="card"><div className="card-heading"><div><h2>Opportunity lifecycle</h2><p>{currency(report.cohort.quotedValue)} in known pretax quote value</p></div></div>
+            <div className="outcome-list">{(Object.keys(labels) as Outcome[]).map(key => <div key={key}><span><i className={classes[key]} />{labels[key]}</span>
+              <strong>{key === 'awarded' ? orderCount(report.cohort.counts[key]) : count(report.cohort.counts[key])}</strong></div>)}</div></section>
+        </>}
+        {view === 'Quotes' && <section className="card table-card"><div className="card-heading"><div><h2>Quote register</h2><p>{count(filtered.length)} matching opportunities</p></div>
+          <button className="secondary" onClick={exportQuotes}><ArrowDownToLine size={16} />Export CSV</button></div>
+          <div className="table-filters"><label className="search"><input aria-label="Search quotes" placeholder="Search file, agency or status" value={search}
+            onChange={e => { setSearch(e.target.value); setLimit(100); }} /></label><select aria-label="Opportunity outcome" value={outcome}
+            onChange={e => { setOutcome(e.target.value as Outcome | 'all'); setLimit(100); }}><option value="all">All outcomes</option>
+            {(Object.keys(labels) as Outcome[]).map(key => <option value={key} key={key}>{labels[key]}</option>)}</select></div>
+          <div className="table-scroll"><table><thead><tr><th>Base file</th><th>Latest quote</th><th>Agency</th><th>Created</th><th>Outcome</th><th>Source status</th><th>Pretax value</th></tr></thead>
+            <tbody>{filtered.slice(0, limit).map(row => <tr key={row.base}><th scope="row">{row.base}</th><td>{row.number}</td><td>{row.agency}</td><td>{row.created}</td>
+              <td><span className={'status ' + classes[row.outcome]}>{labels[row.outcome]}</span>{row.agedOpen && ' Over 30 days'}</td>
+              <td>{row.sourceStatus || '—'}</td><td>{currency(row.value)}</td></tr>)}</tbody></table>{!filtered.length && <p className="no-results">No matching opportunities.</p>}</div>
+          {filtered.length > limit && <button className="secondary show-quotes" onClick={() => setLimit(value => value + 100)}>Show more quotes</button>}
+        </section>}
+        {view === 'Agencies' && <BreakdownTable title="Agency performance" rows={report.agency} unavailable={unavailable} />}
+        {view === 'BPA purchases' && <section className="card"><div className="card-heading"><div><h2>Recurring contract activity</h2>
+          <p>Contracts active in the purchase period. Values include all available transactions through the selected outcomes date.</p></div></div>
+          {report.bpas.length === 0 && <p className="no-results">No qualifying BPA activity in the selected purchase period.</p>}
+          {report.bpas.map(bpa => <details className="bpa-contract" key={bpa.base}><summary><strong>{bpa.base}</strong> {bpa.agency} · {count(bpa.purchases)} purchases · {currency(bpa.orderValue)} · {currency(bpa.profit)} profit</summary>
+            <div className="table-scroll"><table><thead><tr><th>Purchase</th><th>Invoice</th><th>Order date</th><th>Order value</th><th>Profit</th><th>First award</th>{credential&&report.staff&&<th>Sales Rep</th>}</tr></thead><tbody>
+              {bpa.transactions.map((row, index) => <tr key={row.invoice ?? index}><td>{row.purchase ? 'P' + row.purchase : row.isAward ? 'P1' : 'Unnumbered'}</td><td>{row.invoice ?? '—'}</td>
+                <td>{row.date ?? '—'}</td><td>{currency(row.value)}</td><td>{currency(row.profit)}</td><td>{row.isAward ? 'Yes' : '—'}</td>
+                {credential&&report.staff&&<td>{'rep' in row ? String(row.rep) : '—'}</td>}</tr>)}</tbody></table></div></details>)}
+        </section>}
+        {view === 'Specialists' && (!credential || !report.staff ? accessPanel('Enter the management key to compare specialists and review individual performance.') : <>
+          <button className="secondary show-quotes" onClick={lock} disabled={busy}>Lock management reports</button>
+          <SpecialistPerformance specialists={report.staff.specialists} quotes={report.quotes} periods={report.periods} evidenceUnavailable={unavailable} />
+        </>)}
+        {view === 'Management' && (!credential || !report.staff ? accessPanel('Specialist, intake and contact details require a management key.') : <>
+          <button className="secondary show-quotes" onClick={lock} disabled={busy}>Lock management reports</button>
+          <section className="card table-card"><div className="card-heading"><div><h2>Intake by Prepared By</h2><p>Attribution from the original quote.</p></div></div><div className="table-scroll"><table>
+            <thead><tr><th>Prepared By</th><th>Opportunities</th><th>Approved / submitted</th><th>Cohort awards</th></tr></thead><tbody>{report.staff.intake.map(row =>
+              <tr key={row.name}><th scope="row">{row.name}</th><td>{count(row.total)}</td><td>{count(row.counts.approved)}</td><td>{orderCount(row.counts.awarded)}</td></tr>)}</tbody></table></div></section>
+          <BreakdownTable title="Customer contact performance" rows={report.contacts} unavailable={unavailable} />
+        </>)}
+        {view === 'Data quality' && <section className="card source-page"><div className="card-heading"><div><h2>Source exceptions</h2><p>Snapshot totals through the selected outcomes date. The reporting rules are in the repository README.</p></div></div>
+          <dl>{([
+            ['Order status records', report.diagnostics.exactOrderStatuses], ['Legacy order types without Order status', report.diagnostics.legacyOrderTypes],
+            ['Unsupported file numbers', report.diagnostics.unsupportedFiles], ['Conflicting revision references', report.diagnostics.conflictingMasters],
+            ['Invoice numbers shared across opportunities', report.diagnostics.conflictingInvoices], ['Ambiguous purchases', report.diagnostics.ambiguousTransactions],
+            ['Duplicate order records', report.diagnostics.duplicateOrderRecords], ['Undated qualifying orders', report.diagnostics.undatedOrders],
+            ['Follow-on purchases without a first award', report.diagnostics.followOnWithoutAward], ['Missing cohort dates', report.diagnostics.missingCohortDates],
+            ['Document-date fallback for creation', report.diagnostics.creationDateFallbacks], ['Missing subtotals in purchase period', report.finance.missingValues],
+            ['Missing profit in purchase period', report.finance.missingProfit],
+          ] as const).map(([label, value]) => <div className="report-diagnostic" key={label}><dt>{label}</dt><dd>{count(value)}</dd></div>)}</dl>
+          {report.exceptions.length > 0 && <details><summary>Review examples (up to 25 per issue)</summary><div className="table-scroll"><table>
+            <thead><tr><th>Document ID</th><th>Document number</th><th>Source status</th><th>Issue</th></tr></thead>
+            <tbody>{report.exceptions.map(row => <tr key={row.id + row.reason}><td>{row.id}</td><td>{row.number || '—'}</td><td>{row.status || '—'}</td><td>{row.reason}</td></tr>)}</tbody></table></div></details>}</section>}
+        <footer>© Aviate Enterprises, Inc.</footer>
+      </main>
+    </div>
+  </div>;
+}
+
+function BreakdownTable({ title, rows, unavailable }: { title: string; rows: AviateReport['agency']; unavailable: boolean }) {
+  const [limit, setLimit] = useState(100);
+  return <section className="card table-card"><div className="card-heading"><div><h2>{title}</h2><p>Creation, award and purchase totals use their respective selected periods.</p></div></div>
+    <div className="table-scroll"><table><thead><tr><th>Name</th><th>Opportunities</th><th>Open</th><th>Cohort wins</th><th>Win rate</th><th>Quoted value</th><th>Awards received</th><th>Order value</th><th>Profit</th><th>Weighted margin</th></tr></thead>
+      <tbody>{rows.slice(0, limit).map(row => <tr key={row.name}><th scope="row">{row.name}</th><td>{count(row.total)}</td><td>{count(row.counts.open)}</td>
+        <td>{count(unavailable ? null : row.counts.awarded)}</td><td>{percent(row.winRate)}</td><td>{currency(row.quotedValue)}</td>
+        <td>{count(unavailable ? null : row.awards)}</td><td>{currency(unavailable ? null : row.orderValue)}</td>
+        <td>{currency(unavailable ? null : row.profit)}</td><td>{percent(row.weightedMargin)}</td></tr>)}</tbody></table>
+      {rows.length === 0 && <p className="no-results">No records in the selected periods.</p>}</div>
+    {rows.length > limit && <button className="secondary show-quotes" onClick={() => setLimit(value => value + 100)}>Show more</button>}
+  </section>;
+}

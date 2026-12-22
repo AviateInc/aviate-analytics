@@ -1,6 +1,6 @@
 # Aviate Analytics
 
-Internal sales and contracting analytics for Aviate Enterprises, Inc. The dashboard uses synthetic fixtures. A separate local import stages data from QuoteWerks Desktop in PostgreSQL. Do not expose this build to the office network or use it for employee evaluation.
+Internal sales and contracting analytics for Aviate Enterprises, Inc. The local dashboard can display synthetic fixtures or an imported QuoteWerks Desktop snapshot in PostgreSQL. Do not expose this build to the office network or use it for employee evaluation.
 
 ## Start locally (Docker Desktop or Docker Engine with Compose)
 
@@ -40,6 +40,8 @@ Aviate's QuoteWerks Desktop database uses Microsoft SQL Server. In QuoteWerks, o
 
 Put the `QW_SQL_*` settings from [.env.example](.env.example) in the ignored `.env.local` file. Enter the server, database, SQL username and password there. Set either `QW_SQL_PORT` or `QW_SQL_INSTANCE` if needed. `QW_SQL_SCHEMA` defaults to `dbo`. The connector uses SQL authentication with encrypted transport and certificate validation.
 
+For a SQL Server certificate outside the default trust store, set `QW_SQL_CA_CERTIFICATE` to the Base64-encoded DER certificate for the private issuing CA or the verified self-signed server certificate. Obtain it from IT or export it through authenticated server administration. Use a SQL hostname covered by the server certificate. When SQL Server's trusted certificate changes, update this setting before running the importer again.
+
 First verify access to the catalog from the Windows workstation. Discovery reports schema, column names and types only.
 
 ```powershell
@@ -53,10 +55,43 @@ With the local Compose `.env` configured, run the one-shot import.
 docker compose run --build --rm qw-import
 ```
 
-The worker reads document headers and their linked line items and prints the staged row counts. It copies document numbers, types, statuses, dates, revision and project references, sales reps, customer company names, amounts, and selected item identifiers and prices. PostgreSQL stores the records in `quote_werks.document_headers` and `quote_werks.document_items`. [QuoteWerks document header fields](https://info.quotewerks.com/knowledge-base/documentheaders-table-and-fields)
+The worker reads document headers and their linked line items and prints the staged row counts. It copies document numbers, types, statuses, creation and expiration dates, revision references, Sales Rep, Prepared By, sold-to agency and contact, pretax subtotal, tax and profit. Line quantity uses QuoteWerks' `QtyTotal`, which includes quantity multipliers. PostgreSQL stores the records in `quote_werks.document_headers` and `quote_werks.document_items`. [QuoteWerks document header fields](https://info.quotewerks.com/knowledge-base/documentheaders-table-and-fields) [QuoteWerks quantity multipliers](https://info.quotewerks.com/knowledge-base/how-do-i-add-or-edit-products-and-services-in-a-native-product-database)
 
 Each run replaces the two staging tables' contents in one PostgreSQL transaction. A failed refresh rolls back. The source is read in pages using SQL Server's normal read isolation, so run the refresh during a quiet period when you need counts that reconcile against a stable source. If Docker cannot reach SQL Server, `npm run qw:ingest` also runs from Windows with `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and, if needed, `PGPORT` set for a reachable PostgreSQL destination.
 
-The dashboard continues to use demo data. Live analytics require confirming Aviate's status mapping, quote revisions, quote-to-order conversion, and ownership rules, along with user authorization.
+## Aviate reporting rules
 
-`GET /api/v1/analytics?from=2026-07-01&to=2026-12-31` returns demo quote-date cohort metrics, monthly counts, specialists and records. Win rate divides wins by wins plus losses and returns null for a cohort without decisions.
+Set `DATA_MODE=quotewerks` in the ignored Compose `.env` after an import and run `docker compose up -d --build`. The dashboard reads the local PostgreSQL snapshot. Its Refresh button reloads the report from that snapshot. `DATA_MODE=demo` selects the synthetic fixtures.
+
+- **Opportunity** groups an Aviate base file while preserving Q, W, F and G prefixes and A, B and C variations. The original quote's `Created` field sets its cohort, with `DocDate` as a fallback. The latest active revision supplies the current status and pretax quote value. Original Sales Rep and original Prepared By remain separate. If the original quote is missing, its staff credit is unassigned.
+- **First award** requires an active, noncancelled record with exact `DocStatus = Order` and a recognized base file. The earliest qualifying P1 or unnumbered purchase provides the single award. Invoice documents carry no award or purchase credit. Awards use order `DocDate` as the date proxy because the connected schema has no separate award date.
+- **Purchase** recognizes each distinct qualifying transaction by invoice number or purchase slot. P2 and later carry purchase dollars in their order-document month and never create another award. Purchase dollars follow each transaction's Sales Rep. BPA totals accumulate qualifying transactions through the outcomes date.
+- **Lifecycle** maps Yellow to Open, Blue to Approved / Submitted, Purple to Sources Sought and Gray to Dead. Open and approved records become timed-out losses at 60 days from expiration or Document Date. A valid award supersedes a dead quote revision. Open records over 30 days remain flagged even when they have aged into a statistical loss.
+- **Creation-cohort win rate** divides awards tied to dated quote opportunities by eligible quote opportunities, including open and approved opportunities. Sources Sought, withdrawn and review records are excluded. The three date ranges independently select cohorts, awards and purchases. The optional outcomes date cuts off future-dated source events. Current statuses come from the snapshot, so historical reports lack a full history of status changes.
+- **Financial results** use `SubTotal` before tax and the recorded `ProfitAmount`, in USD. Margin uses orders with positive known subtotals and known profit. Weighted margin uses total profit over total subtotal for that subset. Simple average margin gives each included order equal weight. These figures measure QuoteWerks order activity. Accounting recognition and additional cost reconciliation remain separate.
+
+Company totals, quote records and agency summaries are available in the local app. Specialist reporting, intake and named customer contacts require `ANALYTICS_MANAGEMENT_TOKEN`, a separate secret of at least 24 characters stored in the ignored `.env`. Enter it in **Specialists** or **Management** to unlock those reports for the current page. This is a local role gate. An office-wide rollout requires individual identities and an approved management access group.
+
+In **Specialists**, compare Sales Reps across the selected periods or choose one rep to see monthly metrics and their quote register. Original Sales Rep owns opportunity and win credit. Latest active quote Sales Rep owns current assignment and workload. The source-open aging measure can include a timed-out statistical loss that QuoteWerks still marks open. Purchase value, profit and margin follow the Sales Rep on each qualifying order. Individual rows distinguish dollars from their own opportunities, other specialists' opportunities and opportunities with an unknown original owner.
+
+`GET /api/v1/analytics` returns default periods for the configured mode. The live response's `reporting` object contains the Aviate measures. Use `from` and `to`, `awardFrom` and `awardTo`, `purchaseFrom` and `purchaseTo`, and `asOf` to control the windows. Missing date pairs default independently. Financial results are unavailable when the entire snapshot lacks qualifying order status evidence but contains legacy order-type documents.
+
+### Nightly refresh
+
+With the imported snapshot and `.env.local` configured, run `docker compose up -d qw-nightly` to enable the on-premises worker. It runs after 3 a.m. Pacific on the first available check each day, skips a day with a successful manual import, and keeps the previous snapshot when an import fails. The host and Docker must be running. Use `docker compose logs qw-nightly` to see its status.
+
+The current source is the verified, read-only SQL Server connection for QuoteWerks Desktop. A QuoteWerks Web REST adapter requires the tenant endpoint, authorized read-only API credentials and verified field mappings. [QuoteWerks Web REST API](https://info.quotewerks.com/knowledge-base/what-is-the-quotewerks-web-rest-api)
+
+### Edge cases and source checks
+
+| Case | Reporting treatment |
+| --- | --- |
+| Order-type record with `Billed`, `Won`, `Open` or a color status | Flag missing award evidence and leave the affected unresolved quote for review. The connected snapshot has no exact `Order` statuses, so the dashboard suppresses win rates and order totals. Confirm the authoritative status or supply the correct source before interpreting those measures. |
+| Format outside Q/W/F/G with an optional A/B/C suffix | Flag the record for review. The snapshot contains legacy three-digit invoice prefixes and N, S and descriptive suffixes. The parser does not silently collapse these into standard files. |
+| Order number drops its revision or the invoice is copied into an invoice document | Match the order to its base file and exclude the invoice copy. Keep the highest applicable active quote revision for quote value. |
+| Same invoice appears on unrelated base files | Hold the conflicting invoice out of financial totals and surface the conflict. Duplicate representations within one file count once. |
+| P2 appears without P1, or P1 has been cancelled | Recognize eligible follow-on dollars without inferring a unique win. Missing purchase numbers and conflicted invoice records remain review items. |
+| Missing or inconsistent dates | A missing creation date falls back to Document Date. Undated awards and purchases stay outside period totals. Expiration before Document Date falls back to Document Date. |
+| Quote transfers, conversion removes the original, or someone edits historical fields | Keep original owner and Prepared By where present. Leave original staff credit unassigned if only a revision or order remains. The source snapshot cannot reconstruct overwritten owners. |
+| Missing subtotal or profit, zero value, refunds | Keep unknown subtotal or profit visible as missing. Margin uses positive known values. Negative financial values are retained in the reported totals. |
+| Agency aliases or contacts sharing a name | Group by the reported agency name and by agency plus contact name. No verified agency or person identity crosswalk is available. |
