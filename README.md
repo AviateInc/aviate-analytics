@@ -16,6 +16,7 @@ Open http://localhost:3000. Compose starts PostgreSQL, Redis, runs the migration
 
 ```powershell
 npm ci
+npm run lint
 npm run typecheck
 npm test
 npm run build

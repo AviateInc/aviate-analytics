@@ -1,41 +1,49 @@
 {
-  "name": "aviate-analytics",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
-    "build": "next build",
-    "start": "next start --hostname 0.0.0.0",
-    "api": "tsx server/api.ts",
-    "worker": "tsx server/worker.ts",
-    "db:migrate": "tsx db/migrate.ts",
-    "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
-    "qw:discover": "node --env-file-if-exists=.env.local --import tsx server/qw-sql/discover.ts",
-    "qw:ingest": "node --env-file-if-exists=.env.local --import tsx server/qw-sql/ingest.ts"
-  },
-  "dependencies": {
-    "drizzle-orm": "^0.44.0",
-    "lucide-react": "^1.79.0",
-    "mssql": "^12.8.9",
-    "next": "16.5.1",
-    "pg": "^8.16.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "redis": "^5.0.0",
-    "zod": "^4.0.0"
-  },
-  "devDependencies": {
-    "@types/mssql": "^12.3.2",
-    "@types/node": "^24.0.0",
-    "@types/pg": "^8.15.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
-  },
-  "engines": {
-    "node": ">=22.13.0"
-  }
+    "name": "aviate-analytics",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "next dev --hostname 127.0.0.1",
+        "build": "next build",
+        "start": "next start --hostname 0.0.0.0",
+        "api": "tsx server/api.ts",
+        "worker": "tsx server/worker.ts",
+        "db:migrate": "tsx db/migrate.ts",
+        "lint": "eslint . --max-warnings=0 && npm run format:check",
+        "lint:fix": "eslint . --fix --max-warnings=0 && npm run format",
+        "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,cjs,css,json,yml,yaml}\"",
+        "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mjs,cjs,css,json,yml,yaml}\"",
+        "typecheck": "tsc --noEmit",
+        "test": "tsx --test tests/*.test.ts",
+        "qw:discover": "node --env-file-if-exists=.env.local --import tsx server/qw-sql/discover.ts",
+        "qw:ingest": "node --env-file-if-exists=.env.local --import tsx server/qw-sql/ingest.ts"
+    },
+    "dependencies": {
+        "drizzle-orm": "^0.44.0",
+        "lucide-react": "^1.79.0",
+        "mssql": "^12.8.9",
+        "next": "16.5.1",
+        "pg": "^8.16.0",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+        "redis": "^5.0.0",
+        "zod": "^4.0.0"
+    },
+    "devDependencies": {
+        "@types/mssql": "^12.3.2",
+        "@types/node": "^24.0.0",
+        "@types/pg": "^8.15.0",
+        "@types/react": "^19.0.0",
+        "@types/react-dom": "^19.0.0",
+        "eslint": "^9.39.5",
+        "eslint-config-next": "16.5.1",
+        "eslint-config-prettier": "^10.2.0",
+        "prettier": "^3.10.3",
+        "tsx": "^4.20.0",
+        "typescript": "^5.9.0"
+    },
+    "engines": {
+        "node": ">=22.13.0"
+    }
 }

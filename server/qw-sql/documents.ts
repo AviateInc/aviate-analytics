@@ -1,18 +1,18 @@
-import sql from 'mssql';
-import type { PoolClient } from 'pg';
+import sql from "mssql";
+import type { PoolClient } from "pg";
 
 const pageSize = 500;
-const datasets = ['document_headers', 'document_items'] as const;
-type Dataset = typeof datasets[number];
+const datasets = ["document_headers", "document_items"] as const;
+type Dataset = (typeof datasets)[number];
 type DocumentRow = { id: string; [column: string]: string | boolean | null };
 type ReadPage = (dataset: Dataset, afterId: string | null) => Promise<DocumentRow[]>;
 
 export function sqlDocumentReader(source: sql.ConnectionPool, schema: string): ReadPage {
-  const namespace = `[${schema.replaceAll(']', ']]')}]`;
-  const headers = `${namespace}.[DocumentHeaders]`;
-  const items = `${namespace}.[DocumentItems]`;
-  const queries = {
-    document_headers: `SELECT TOP (@pageSize)
+    const namespace = `[${schema.replaceAll("]", "]]")}]`;
+    const headers = `${namespace}.[DocumentHeaders]`;
+    const items = `${namespace}.[DocumentItems]`;
+    const queries = {
+        document_headers: `SELECT TOP (@pageSize)
       CONVERT(varchar(20), h.[ID]) AS id, h.[DocNo] AS doc_no,
       h.[DocType] AS doc_type, h.[DocStatus] AS doc_status,
       CONVERT(char(10), h.[DocDate], 23) AS doc_date,
@@ -30,7 +30,7 @@ export function sqlDocumentReader(source: sql.ConnectionPool, schema: string): R
     FROM ${headers} AS h
     WHERE (@afterId IS NULL OR h.[ID] > @afterId)
     ORDER BY h.[ID] OPTION (RECOMPILE);`,
-    document_items: `SELECT TOP (@pageSize)
+        document_items: `SELECT TOP (@pageSize)
       CONVERT(varchar(20), i.[ID]) AS id, CONVERT(varchar(20), i.[DocID]) AS doc_id,
       i.[ItemType] AS item_type, i.[ManufacturerPartNumber] AS manufacturer_part_number,
       CONVERT(varchar(80), CAST(i.[QtyTotal] AS decimal(38,8))) AS quantity,
@@ -40,15 +40,16 @@ export function sqlDocumentReader(source: sql.ConnectionPool, schema: string): R
     INNER JOIN ${headers} AS h ON h.[ID] = i.[DocID]
     WHERE (@afterId IS NULL OR i.[ID] > @afterId)
     ORDER BY i.[ID] OPTION (RECOMPILE);`,
-  };
+    };
 
-  return async (dataset, afterId) => {
-    const result = await source.request()
-      .input('pageSize', sql.Int, pageSize)
-      .input('afterId', sql.BigInt, afterId)
-      .query<DocumentRow>(queries[dataset]);
-    return result.recordset;
-  };
+    return async (dataset, afterId) => {
+        const result = await source
+            .request()
+            .input("pageSize", sql.Int, pageSize)
+            .input("afterId", sql.BigInt, afterId)
+            .query<DocumentRow>(queries[dataset]);
+        return result.recordset;
+    };
 }
 
 const createTables = `
@@ -100,43 +101,55 @@ const createTables = `
 `;
 
 export class SourceReadError extends Error {
-  constructor(readonly dataset: Dataset, cause: unknown) {
-    super('QuoteWerks document query failed.', { cause });
-  }
+    constructor(
+        readonly dataset: Dataset,
+        cause: unknown,
+    ) {
+        super("QuoteWerks document query failed.", { cause });
+    }
 }
 
 export async function refreshDocumentTables(destination: PoolClient, readPage: ReadPage) {
-  await destination.query('BEGIN');
-  try {
-    // Serialize full refreshes before either one starts reading the source.
-    await destination.query("SELECT pg_advisory_xact_lock(hashtext('aviate:quote_werks:documents'))");
-    await destination.query(createTables);
-    await destination.query('DELETE FROM quote_werks.document_items; DELETE FROM quote_werks.document_headers;');
+    await destination.query("BEGIN");
+    try {
+        // Serialize full refreshes before either one starts reading the source.
+        await destination.query(
+            "SELECT pg_advisory_xact_lock(hashtext('aviate:quote_werks:documents'))",
+        );
+        await destination.query(createTables);
+        await destination.query(
+            "DELETE FROM quote_werks.document_items; DELETE FROM quote_werks.document_headers;",
+        );
 
-    const counts = { document_headers: 0, document_items: 0 };
-    for (const dataset of datasets) {
-      let afterId: string | null = null;
-      for (;;) {
-        const rows: DocumentRow[] = await readPage(dataset, afterId).catch(error => {
-          throw new SourceReadError(dataset, error);
-        });
-        if (rows.length === 0) break;
+        const counts = { document_headers: 0, document_items: 0 };
+        for (const dataset of datasets) {
+            let afterId: string | null = null;
+            for (;;) {
+                const rows: DocumentRow[] = await readPage(dataset, afterId).catch((error) => {
+                    throw new SourceReadError(dataset, error);
+                });
+                if (rows.length === 0) {
+                    break;
+                }
 
-        // Dataset identifiers come from the fixed list above. Send row values as a parameter.
-        const table = `quote_werks.${dataset}`;
-        const inserted = await destination.query(`INSERT INTO ${table}
-          SELECT * FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`, [JSON.stringify(rows)]);
-        counts[dataset] += inserted.rowCount ?? 0;
-        afterId = rows[rows.length - 1].id;
-      }
-    }
+                // Dataset identifiers come from the fixed list above. Send row values as a parameter.
+                const table = `quote_werks.${dataset}`;
+                const inserted = await destination.query(
+                    `INSERT INTO ${table}
+          SELECT * FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`,
+                    [JSON.stringify(rows)],
+                );
+                counts[dataset] += inserted.rowCount ?? 0;
+                afterId = rows[rows.length - 1].id;
+            }
+        }
 
-    await destination.query(`INSERT INTO quote_werks.import_state (imported_at) VALUES (clock_timestamp())
+        await destination.query(`INSERT INTO quote_werks.import_state (imported_at) VALUES (clock_timestamp())
       ON CONFLICT (singleton) DO UPDATE SET imported_at = EXCLUDED.imported_at`);
-    await destination.query('COMMIT');
-    return counts;
-  } catch (error) {
-    await destination.query('ROLLBACK');
-    throw error;
-  }
+        await destination.query("COMMIT");
+        return counts;
+    } catch (error) {
+        await destination.query("ROLLBACK");
+        throw error;
+    }
 }

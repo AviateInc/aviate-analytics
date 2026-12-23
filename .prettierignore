@@ -1,0 +1,10 @@
+**/node_modules/**
+**/.next/**
+**/.npm-cache/**
+**/out/**
+**/build/**
+**/dist/**
+**/coverage/**
+**/next-env.d.ts
+**/package-lock.json
+data/**
