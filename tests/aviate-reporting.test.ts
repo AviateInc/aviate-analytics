@@ -82,6 +82,7 @@ test("one first award and multiple pretax purchases use separate periods and sta
         }),
         document("8118-Q26182-04-P3", { type: "ORDER", status: "Cancelled", date: "2026-10-01" }),
     ];
+    
     const report = buildAviateReport(rows, periods, true, null);
     assert.equal(report.cohort.total, 2);
     assert.equal(report.cohort.counts.awarded, 1);

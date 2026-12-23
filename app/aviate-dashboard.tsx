@@ -82,6 +82,7 @@ function DateFields({
     return (
         <fieldset className="report-dates">
             <legend>{label}</legend>
+            
             <label>
                 From
                 <input
@@ -93,6 +94,7 @@ function DateFields({
                     required
                 />
             </label>
+            
             <label>
                 To
                 <input
@@ -136,16 +138,16 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
             ),
         [report.quotes, search, outcome],
     );
+
     const unavailable = report.evidenceUnavailable;
     const orderMoney = (value: number) => currency(unavailable ? null : value);
     const orderCount = (value: number) => count(unavailable ? null : value);
-    const awardRevenue = report.finance.missingValues
-        ? "Known pretax values"
-        : "Pretax purchase subtotal";
+    const awardRevenue = report.finance.missingValues ? "Known pretax values" : "Pretax purchase subtotal";
 
     async function load(next: ReportPeriods, access = credential) {
         setBusy(true);
         setError("");
+
         const query = new URLSearchParams({
             from: next.cohort.from,
             to: next.cohort.to,
@@ -155,18 +157,22 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
             purchaseTo: next.purchases.to,
             asOf: next.asOf,
         });
+
         try {
             const response = await fetch("/api/analytics?" + query, {
                 headers: access ? { "X-Analytics-Management": access } : {},
                 cache: "no-store",
             });
+
             if (!response.ok) {
                 throw new Error((await response.json()).error || "Could not load reporting data");
             }
+
             const result: { reporting?: AviateReport } = await response.json();
             if (!result.reporting) {
                 throw new Error("The QuoteWerks report is unavailable");
             }
+
             setReport(result.reporting);
             setLimit(100);
             return true;
@@ -206,6 +212,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         <p>{description}</p>
                     </div>
                 </div>
+
                 <form className="management-form" onSubmit={unlock}>
                     <label>
                         Management key
@@ -217,6 +224,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             onChange={(e) => setSecret(e.target.value)}
                         />
                     </label>
+                    
                     <button className="primary" disabled={busy}>
                         Unlock reports
                     </button>
@@ -233,7 +241,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                     : String(value ?? "");
             return '"' + safe.replaceAll('"', '""') + '"';
         };
-        
+
         const csv = [
             "file,document,agency,creation_date,outcome,source_status,quote_subtotal_cents,reporting_doc_status,award_document,award_date,award_source_status",
             ...filtered.map((row) =>

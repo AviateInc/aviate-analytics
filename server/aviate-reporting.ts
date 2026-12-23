@@ -746,7 +746,7 @@ function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
     }
 
     const eligible = counts.awarded + counts.dead + counts.expired + counts.open + counts.approved;
-    
+
     return {
         total: rows.length,
         counts,
@@ -768,6 +768,7 @@ function summarizePurchases(rows: Transaction[]) {
     let marginCount = 0;
     let missingValues = 0;
     let missingProfit = 0;
+
     for (const row of rows) {
         if (row.value === null) {
             missingValues++;
@@ -800,6 +801,7 @@ function summarizePurchases(rows: Transaction[]) {
 function summarizeOrderDocuments(rows: ReportDocument[]) {
     let orderDocumentSubtotal = 0;
     let missingOrderDocumentSubtotals = 0;
+
     for (const row of rows) {
         if (row.subtotal === null) {
             missingOrderDocumentSubtotals++;
@@ -807,6 +809,7 @@ function summarizeOrderDocuments(rows: ReportDocument[]) {
             orderDocumentSubtotal += row.subtotal;
         }
     }
+
     return {
         orderDocumentCount: rows.length,
         orderDocumentSubtotal,
@@ -816,15 +819,18 @@ function summarizeOrderDocuments(rows: ReportDocument[]) {
 
 function summarizeRecordedOrders(rows: ReportDocument[]) {
     const statuses = new Map<string, ReportDocument[]>();
+
     for (const row of rows) {
         const status = statusOf(row) || "Unspecified";
         const group = statuses.get(status);
+
         if (group) {
             group.push(row);
         } else {
             statuses.set(status, [row]);
         }
     }
+
     return {
         ...summarizeOrderDocuments(rows),
         byStatus: [...statuses.entries()]
@@ -838,23 +844,30 @@ function summarizeRecordedOrders(rows: ReportDocument[]) {
 
 function monthlyActivity(activity: Activity, evidenceUnavailable: boolean) {
     const months = new Map<string, Activity>();
+    
     for (const row of activity.cohort) {
         activityFor(months, row.created!.slice(0, 7)).cohort.push(row);
     }
+
     for (const row of activity.assigned) {
         activityFor(months, row.created!.slice(0, 7)).assigned.push(row);
     }
+
     for (const row of activity.awards) {
         activityFor(months, row.date!.slice(0, 7)).awards.push(row);
     }
+
     for (const row of activity.purchases) {
         activityFor(months, row.date!.slice(0, 7)).purchases.push(row);
     }
+
     for (const row of activity.orderDocuments) {
         activityFor(months, row.date!.slice(0, 7)).orderDocuments.push(row);
     }
+
     return [...months.keys()].sort().map((month) => {
         const group = months.get(month)!;
+        
         return {
             month,
             ...summarizeCohort(group.cohort, evidenceUnavailable),
@@ -867,6 +880,7 @@ function monthlyActivity(activity: Activity, evidenceUnavailable: boolean) {
 }
 
 type Breakdown = CohortSummary & FinanceSummary & { name: string; awards: number };
+
 function breakdown(
     all: Opportunity[],
     cohort: Opportunity[],
@@ -876,24 +890,26 @@ function breakdown(
     evidenceUnavailable: boolean,
 ): Breakdown[] {
     const index = new Map(all.map((row) => [row.base, groupBy(row)]));
-    const groups = new Map<
-        string,
-        { cohort: Opportunity[]; awards: number; purchases: Transaction[] }
-    >();
+    const groups = new Map<string, { cohort: Opportunity[]; awards: number; purchases: Transaction[] }>();
+
     function at(name: string) {
         const group = groups.get(name) ?? { cohort: [], awards: 0, purchases: [] };
         groups.set(name, group);
         return group;
     }
+
     for (const row of cohort) {
         at(index.get(row.base)!).cohort.push(row);
     }
+
     for (const row of awards) {
         at(index.get(row.base)!).awards++;
     }
+
     for (const row of purchases) {
         at(index.get(row.base)!).purchases.push(row);
     }
+
     return [...groups.entries()]
         .map(([name, group]) => ({
             name,
@@ -914,25 +930,31 @@ function staffBreakdown(
 ) {
     const owner = new Map(all.map((row) => [row.base, label(row.original?.rep ?? "")]));
     const reps = new Map<string, Activity>();
+    
     for (const row of cohort) {
         activityFor(reps, owner.get(row.base)!).cohort.push(row);
         activityFor(reps, label(row.quote!.rep)).assigned.push(row);
     }
+
     for (const row of awards) {
         activityFor(reps, owner.get(row.base)!).awards.push(row);
     }
+
     for (const row of purchases) {
         activityFor(reps, row.rep).purchases.push(row);
     }
+
     for (const row of orderDocuments) {
         activityFor(reps, label(row.rep)).orderDocuments.push(row);
     }
+
     return {
         specialists: [...reps.keys()].sort().map((name) => {
             const activity = reps.get(name)!;
             let ownOrderValue = 0;
             let otherOrderValue = 0;
             let unknownOwnerValue = 0;
+            
             for (const order of activity.purchases) {
                 const original = owner.get(order.base);
                 if (original === "Unassigned") {
@@ -943,6 +965,7 @@ function staffBreakdown(
                     otherOrderValue += order.value ?? 0;
                 }
             }
+            
             return {
                 name,
                 ...summarizeCohort(activity.cohort, evidenceUnavailable),

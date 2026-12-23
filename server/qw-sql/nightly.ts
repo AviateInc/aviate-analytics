@@ -33,9 +33,11 @@ function refresh() {
 
 let attemptedDay = "";
 console.log("QuoteWerks nightly refresh enabled for 03:00 Pacific time.");
+
 for (;;) {
     const now = localParts(new Date());
     const day = localDay(now);
+    
     if (Number(now.hour) >= 3 && day !== attemptedDay) {
         try {
             const current = await refreshedToday(day).catch((error) => {
@@ -44,7 +46,9 @@ for (;;) {
                 }
                 throw error;
             });
+
             attemptedDay = day;
+
             if (current) {
                 console.log("The QuoteWerks snapshot has already been refreshed today.");
             } else if (!(await refresh())) {
@@ -56,5 +60,6 @@ for (;;) {
             console.error("Could not check PostgreSQL for the nightly QuoteWerks refresh.");
         }
     }
+    
     await delay(60_000);
 }

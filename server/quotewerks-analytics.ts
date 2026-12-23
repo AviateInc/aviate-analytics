@@ -39,6 +39,7 @@ function reportingToday() {
         month: "2-digit",
         day: "2-digit",
     }).formatToParts();
+
     return ["year", "month", "day"]
         .map((type) => parts.find((part) => part.type === type)?.value)
         .join("-");
@@ -58,15 +59,19 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
     LEFT JOIN quote_werks.import_state s ON s.singleton
     WHERE upper(btrim(COALESCE(h.doc_type, ''))) IN ('QUOTE','ORDER');
   `);
+
     const asOf = requested.asOf ?? reportingToday();
+
     let latestCohort = "";
     let latestOrder = "";
     let latestOrderType = "";
+
     for (const row of rows) {
         const type = row.type.trim().toUpperCase();
         const file = parseFileNumber(row.number);
         const date = row.date ?? "";
         const created = row.created ?? date;
+
         if (
             type === "QUOTE" &&
             file &&
@@ -78,19 +83,23 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         ) {
             latestCohort = created;
         }
+
         if (file && isEligibleOrderDocument(row) && date <= asOf && date > latestOrder) {
             latestOrder = date;
         }
+
         if (type === "ORDER" && date <= asOf && date > latestOrderType) {
             latestOrderType = date;
         }
     }
+
     const periods = {
         asOf,
         cohort: requested.cohort ?? trailingYear(latestCohort || asOf),
         awards: requested.awards ?? trailingYear(latestOrder || latestOrderType || asOf),
         purchases: requested.purchases ?? trailingYear(latestOrder || latestOrderType || asOf),
     };
+
     const report = buildAviateReport(
         rows.map((row) => ({ ...row, subtotal: cents(row.subtotal), profit: cents(row.profit) })),
         periods,
@@ -108,6 +117,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         sourcesSought: "unclassified",
         review: "unclassified",
     } satisfies Record<string, Status>;
+
     const opportunities: Opportunity[] = report.quotes.map((quote) => ({
         id: quote.base,
         quoteNo: quote.number,
@@ -119,6 +129,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         valueCents: quote.value ?? 0,
         profitCents: 0,
     }));
+
     const compatible = buildAnalytics(
         opportunities,
         periods.cohort.from,
@@ -126,6 +137,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         "quotewerks",
         latestCohort || null,
     );
+    
     // The compatibility fields describe quote cohorts. Financial and award periods are in reporting.
     return {
         ...compatible,

@@ -55,6 +55,7 @@ export default function SpecialistPerformance({
                         </p>
                     </div>
                 </div>
+
                 <div className="table-filters">
                     <label className="specialist-select">
                         Contract Specialist
@@ -71,6 +72,7 @@ export default function SpecialistPerformance({
                         </select>
                     </label>
                 </div>
+
                 {!selected && (
                     <div className="table-scroll">
                         <table>
@@ -94,6 +96,7 @@ export default function SpecialistPerformance({
                                     <th>Weighted margin</th>
                                 </tr>
                             </thead>
+
                             <tbody>
                                 {specialists.map((person) => (
                                     <tr key={person.name}>
@@ -125,6 +128,7 @@ export default function SpecialistPerformance({
                                 ))}
                             </tbody>
                         </table>
+                        
                         {!specialists.length && (
                             <p className="no-results">
                                 No specialist activity in the selected periods.
@@ -133,6 +137,7 @@ export default function SpecialistPerformance({
                     </div>
                 )}
             </section>
+
             {selected && (
                 <>
                     <div className="metrics" aria-label={selected.name + " performance summary"}>
@@ -207,6 +212,7 @@ export default function SpecialistPerformance({
                             </section>
                         ))}
                     </div>
+
                     <section className="card table-card">
                         <div className="card-heading">
                             <div>
@@ -217,6 +223,7 @@ export default function SpecialistPerformance({
                                 </p>
                             </div>
                         </div>
+
                         <div className="table-scroll">
                             <table>
                                 <thead>
@@ -239,6 +246,7 @@ export default function SpecialistPerformance({
                                         <th>Weighted margin</th>
                                     </tr>
                                 </thead>
+
                                 <tbody>
                                     {selected.monthly.map((row) => {
                                         const creation = within(row.month, periods.cohort);
@@ -293,6 +301,7 @@ export default function SpecialistPerformance({
                             </table>
                         </div>
                     </section>
+
                     <section className="card table-card">
                         <div className="card-heading">
                             <div>
@@ -303,6 +312,7 @@ export default function SpecialistPerformance({
                                 </p>
                             </div>
                         </div>
+
                         <div className="table-scroll">
                             <table>
                                 <thead>
@@ -318,6 +328,7 @@ export default function SpecialistPerformance({
                                         <th>Pretax quote value</th>
                                     </tr>
                                 </thead>
+
                                 <tbody>
                                     {visibleQuotes.slice(0, limit).map((quote) => (
                                         <tr key={quote.base}>
@@ -336,12 +347,14 @@ export default function SpecialistPerformance({
                                     ))}
                                 </tbody>
                             </table>
+
                             {!visibleQuotes.length && (
                                 <p className="no-results">
                                     There are no matching quotes in the creation period.
                                 </p>
                             )}
                         </div>
+                        
                         {visibleQuotes.length > limit && (
                             <button
                                 className="secondary show-quotes"
