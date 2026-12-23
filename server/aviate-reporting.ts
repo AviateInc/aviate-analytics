@@ -1,10 +1,12 @@
 export type DateRange = { from: string; to: string };
+
 export type ReportPeriods = {
     cohort: DateRange;
     awards: DateRange;
     purchases: DateRange;
     asOf: string;
 };
+
 export type ReportDocument = {
     id: string;
     number: string;
@@ -30,7 +32,9 @@ type FileNumber = {
     revision: number;
     purchase: number | null;
 };
+
 type Document = ReportDocument & { file: FileNumber };
+
 export const outcomes = [
     "open",
     "approved",
@@ -41,7 +45,9 @@ export const outcomes = [
     "withdrawn",
     "review",
 ] as const;
+
 export type Outcome = (typeof outcomes)[number];
+
 const docStatuses = {
     open: "Open",
     approved: "Approved / Submitted",
@@ -61,24 +67,30 @@ export function parseFileNumber(input: string): FileNumber | null {
     if (!match) {
         return null;
     }
+
     const [, invoice, prefix, year, ordinal, sequence, variant, tail] = match;
     const yearNumber = 2000 + Number(year);
     const days = (Date.UTC(yearNumber + 1, 0, 1) - Date.UTC(yearNumber, 0, 1)) / 86_400_000;
+
     if (Number(ordinal) < 1 || Number(ordinal) > days) {
         return null;
     }
+
     let revision = 0;
     let purchase: number | null = null;
     let remainder = tail;
+
     while (remainder) {
         const modifier = /^[\s-]*(REV|R|P)[\s-]*(\d+)/.exec(remainder);
         if (!modifier) {
             return null;
         }
+
         const value = Number(modifier[2]);
         if (!Number.isSafeInteger(value) || value < 1) {
             return null;
         }
+
         if (modifier[1] === "P") {
             if (purchase !== null) {
                 return null;
@@ -90,8 +102,10 @@ export function parseFileNumber(input: string): FileNumber | null {
             }
             revision = value;
         }
+
         remainder = remainder.slice(modifier[0].length);
     }
+
     return {
         base: `${prefix}${year}${ordinal}-${sequence}${variant ?? ""}`,
         invoice: invoice ?? null,
@@ -112,6 +126,7 @@ type Transaction = {
     rep: string;
     isAward: boolean;
 };
+
 type Opportunity = {
     base: string;
     quote: Document | null;
@@ -123,6 +138,7 @@ type Opportunity = {
     agedOpen: boolean;
     transactions: Transaction[];
 };
+
 type SourceException = { id: string; number: string; status: string; reason: string };
 
 const cancelled = new Set(["CANCELLED", "CANCELED", "VOID", "VOIDED"]);
@@ -159,13 +175,10 @@ export function isEligibleOrderDocument(
 }
 
 const label = (value: string) => value.trim() || "Unassigned";
-const validDate = (value: string | null) =>
-    value && /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= "1900-01-01" ? value : null;
+const validDate = (value: string | null) => value && /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= "1900-01-01" ? value : null;
 const beforeCutoff = (date: string | null, asOf: string) => date === null || date <= asOf;
-const inRange = (date: string | null, range: DateRange) =>
-    date !== null && date >= range.from && date <= range.to;
-const daysBetween = (start: string, end: string) =>
-    (Date.parse(end) - Date.parse(start)) / 86_400_000;
+const inRange = (date: string | null, range: DateRange) => date !== null && date >= range.from && date <= range.to;
+const daysBetween = (start: string, end: string) => (Date.parse(end) - Date.parse(start)) / 86_400_000;
 const compareDate = (a: string | null, b: string | null) => (a ?? "").localeCompare(b ?? "");
 const effectiveDate = (doc: ReportDocument) => validDate(doc.date) ?? validDate(doc.created);
 const byRecency = (a: Document, b: Document) =>
@@ -183,35 +196,47 @@ function chooseOutcome(
     if (transactions.some((order) => order.isAward)) {
         return "awarded";
     }
+
     if (!quote) {
         return "review";
     }
+
     const status = statusOf(quote);
+
     if (sourcesSought.has(status)) {
         return "sourcesSought";
     }
+
     if (cancelled.has(status) || withdrawn.has(status)) {
         return "withdrawn";
     }
+
     if (unconfirmedOrder || transactions.length > 0) {
         return "review";
     }
+
     if (isDead(status)) {
         return "dead";
     }
+
     const isApproved = approved.has(status);
+
     if (!isApproved && !["OPEN", "YELLOW"].includes(status)) {
         return "review";
     }
+
     const date = validDate(quote.date);
     const expiration = validDate(quote.expires);
     const limit = expiration && (!date || expiration >= date) ? expiration : date;
+
     if (!limit) {
         return "review";
     }
+
     if (daysBetween(limit, asOf) >= 60) {
         return "expired";
     }
+
     return isApproved ? "approved" : "open";
 }
 
@@ -236,6 +261,7 @@ function groupOrders(
         purchases.add(purchase);
         invoicePurchases.set(invoice, purchases);
     }
+
     for (const order of orders) {
         if (order.superseded || !order.file.invoice) {
             continue;
@@ -246,6 +272,7 @@ function groupOrders(
         invoices.add(order.file.invoice);
         explicitInvoices.set(slot, invoices);
     }
+
     for (const order of orders.sort(byRecency)) {
         if (order.superseded) {
             continue;
@@ -273,15 +300,20 @@ function groupOrders(
             latest.set(key, { order, invoice, purchase });
         }
     }
+
     const transactions: Transaction[] = [];
+
     for (const { order, invoice, purchase } of latest.values()) {
         if (!isEligibleOrderDocument(order)) {
             continue;
         }
+
         const date = validDate(order.date);
+
         if (!date) {
             diagnostics.undatedOrders++;
         }
+
         transactions.push({
             base,
             number: order.number,
@@ -295,17 +327,21 @@ function groupOrders(
             isAward: false,
         });
     }
+
     transactions.sort(
         (a, b) =>
             compareDate(a.date ?? "9999-12-31", b.date ?? "9999-12-31") ||
             (a.purchase ?? 1) - (b.purchase ?? 1),
     );
+
     const award = transactions.find((order) => (order.purchase ?? 1) === 1);
+
     if (award) {
         award.isAward = true;
     } else if (transactions.length) {
         diagnostics.followOnWithoutAward++;
     }
+
     return transactions;
 }
 
@@ -348,34 +384,43 @@ export function buildAviateReport(
         missingCohortDates: 0,
         creationDateFallbacks: 0,
     };
+
     const groups = new Map<string, { quotes: Document[]; orders: Document[] }>();
     const invoiceOwners = new Map<string, string>();
     const conflictingInvoices = new Set<string>();
     const orderDocuments: ReportDocument[] = [];
     const issueGroups = new Map<string, SourceException[]>();
+
     function flag(row: ReportDocument, reason: string) {
         const records = issueGroups.get(reason) ?? [];
+
         if (records.length < 25) {
             records.push({ id: row.id, number: row.number, status: row.status, reason });
         }
+
         issueGroups.set(reason, records);
     }
+
     let coverage: string | null = null;
 
     for (const row of rows) {
         const type = typeOf(row);
         const status = statusOf(row);
+
         if (type !== "QUOTE" && type !== "ORDER") {
             continue;
         }
-        const date =
-            type === "QUOTE" ? (validDate(row.created) ?? effectiveDate(row)) : effectiveDate(row);
+
+        const date = type === "QUOTE" ? (validDate(row.created) ?? effectiveDate(row)) : effectiveDate(row);
+
         if (!beforeCutoff(date, periods.asOf)) {
             continue;
         }
+
         if (date && (!coverage || date > coverage)) {
             coverage = date;
         }
+
         if (
             type === "ORDER" &&
             !row.superseded &&
@@ -384,15 +429,20 @@ export function buildAviateReport(
         ) {
             orderDocuments.push(row);
         }
+
         if (status === "ORDER") {
             diagnostics.exactOrderStatuses++;
         }
+        
         if (type === "ORDER" && status !== "ORDER" && !cancelled.has(status)) {
             diagnostics.legacyOrderTypes++;
         }
+
         const eligibleOrder = isEligibleOrderDocument(row);
+
         if (eligibleOrder) {
             diagnostics.eligibleOrderDocuments++;
+
             if (status !== "ORDER") {
                 diagnostics.inferredOrderDocuments++;
             }
@@ -400,25 +450,32 @@ export function buildAviateReport(
             diagnostics.orderDocumentsAwaitingReview++;
             flag(row, "Order document has a pending or adverse source status");
         }
+
         const parsed = parseFileNumber(row.number);
         const master = parseFileNumber(row.revisionMaster);
+
         if (parsed && master && master.base !== parsed.base) {
             diagnostics.conflictingMasters++;
             flag(row, "Revision reference points to a different file");
         }
+
         const file = parsed ?? (!row.number.trim() ? master : null);
+
         if (!file) {
             diagnostics.unsupportedFiles++;
             flag(row, "Unsupported file number");
             continue;
         }
+
         const document: Document = { ...row, file };
         const group = groups.get(file.base) ?? { quotes: [], orders: [] };
         groups.set(file.base, group);
+
         if (type === "ORDER") {
             group.orders.push(document);
             if (file.invoice && !row.superseded && (eligibleOrder || cancelled.has(status))) {
                 const owner = invoiceOwners.get(file.invoice);
+                
                 if (owner && owner !== file.base) {
                     conflictingInvoices.add(file.invoice);
                 } else {
@@ -426,13 +483,16 @@ export function buildAviateReport(
                 }
             }
         }
+        
         if (type === "QUOTE" && (file.purchase ?? 1) === 1 && !file.invoice) {
             group.quotes.push(document);
         }
     }
+
     diagnostics.conflictingInvoices = conflictingInvoices.size;
 
     const opportunities: Opportunity[] = [];
+
     for (const [base, group] of groups) {
         const quotes = group.quotes.sort(
             (a, b) =>
@@ -443,35 +503,38 @@ export function buildAviateReport(
                 ) ||
                 a.id.localeCompare(b.id, "en", { numeric: true }),
         );
+
         const original = quotes.find((quote) => quote.file.revision === 0) ?? null;
-        const current =
-            quotes
-                .filter((quote) => !quote.superseded)
-                .sort((a, b) => b.file.revision - a.file.revision || byRecency(a, b))[0] ?? null;
+        const current = quotes.filter((quote) => !quote.superseded).sort((a, b) => b.file.revision - a.file.revision || byRecency(a, b))[0] ?? null;
         const origin = original ?? quotes[0];
         const created = origin ? (validDate(origin.created) ?? validDate(origin.date)) : null;
+        
         if (origin && !validDate(origin.created) && created) {
             diagnostics.creationDateFallbacks++;
         }
+        
         if (current && !created) {
             diagnostics.missingCohortDates++;
             flag(current, "Missing cohort date");
         }
+        
         for (const order of group.orders) {
             if (order.file.invoice && conflictingInvoices.has(order.file.invoice)) {
                 flag(order, "Invoice appears on multiple files");
             }
+        
             if (isEligibleOrderDocument(order) && !validDate(order.date)) {
                 flag(order, "Missing award or purchase date");
             }
         }
+        
         const hasEligibleOrder = group.orders.some(isEligibleOrderDocument);
-        const transactions = hasEligibleOrder
-            ? groupOrders(group.orders, base, conflictingInvoices, diagnostics)
-            : [];
+        const transactions = hasEligibleOrder ? groupOrders(group.orders, base, conflictingInvoices, diagnostics) : [];
+        
         if (!current && !transactions.length) {
             continue;
         }
+
         const unconfirmedOrder =
             (hasEligibleOrder && !transactions.length) ||
             group.orders.some(
@@ -480,9 +543,11 @@ export function buildAviateReport(
                     !cancelled.has(statusOf(doc)) &&
                     !isEligibleOrderDocument(doc),
             );
+        
         const outcome = chooseOutcome(current, transactions, unconfirmedOrder, periods.asOf);
         const openDate = created ?? (current ? effectiveDate(current) : null);
         const sourceOpen = current && ["OPEN", "YELLOW"].includes(statusOf(current));
+        
         opportunities.push({
             base,
             quote: current,
@@ -507,17 +572,21 @@ export function buildAviateReport(
     const cohort = opportunities.filter(
         (opportunity) => opportunity.quote && inRange(opportunity.created, periods.cohort),
     );
+
     const awards = opportunities.flatMap((opportunity) =>
         opportunity.transactions.filter(
             (order) => order.isAward && inRange(order.date, periods.awards),
         ),
     );
+    
     const purchases = opportunities.flatMap((opportunity) =>
         opportunity.transactions.filter((order) => inRange(order.date, periods.purchases)),
     );
+    
     const evidenceUnavailable =
         diagnostics.eligibleOrderDocuments > 0 &&
         !opportunities.some((row) => row.transactions.length > 0);
+    
     const cohortSummary = summarizeCohort(cohort, evidenceUnavailable);
     const finance = summarizePurchases(purchases);
     const agency = breakdown(
@@ -528,6 +597,7 @@ export function buildAviateReport(
         (row) => row.agency,
         evidenceUnavailable,
     );
+    
     const staff = management
         ? staffBreakdown(
               opportunities,
@@ -535,6 +605,7 @@ export function buildAviateReport(
               evidenceUnavailable,
           )
         : null;
+    
     const contacts = management
         ? breakdown(
               opportunities,
@@ -545,6 +616,7 @@ export function buildAviateReport(
               evidenceUnavailable,
           )
         : [];
+
     return {
         periods,
         coverage,
@@ -626,10 +698,12 @@ type Activity = {
 
 function activityFor(groups: Map<string, Activity>, key: string) {
     let activity = groups.get(key);
+    
     if (!activity) {
         activity = { cohort: [], assigned: [], awards: [], purchases: [], orderDocuments: [] };
         groups.set(key, activity);
     }
+    
     return activity;
 }
 
@@ -655,11 +729,13 @@ function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
     let quotedValue = 0;
     let agedOpen = 0;
     let missingQuoteValues = 0;
+
     for (const row of rows) {
         counts[row.outcome]++;
         if (row.agedOpen) {
             agedOpen++;
         }
+
         if (!["review", "withdrawn", "sourcesSought"].includes(row.outcome)) {
             if (row.quote?.subtotal == null) {
                 missingQuoteValues++;
@@ -668,7 +744,9 @@ function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
             }
         }
     }
+
     const eligible = counts.awarded + counts.dead + counts.expired + counts.open + counts.approved;
+    
     return {
         total: rows.length,
         counts,

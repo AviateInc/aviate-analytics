@@ -1,4 +1,5 @@
 ﻿"use client";
+
 import Image from "next/image";
 import { useMemo, useState, type FormEvent } from "react";
 import {
@@ -28,6 +29,7 @@ const destinations = [
     { name: "Management", icon: LockKeyhole },
     { name: "Data quality", icon: Database },
 ] as const;
+
 const labels: Record<Outcome, string> = {
     open: "Open",
     approved: "Approved / submitted",
@@ -38,6 +40,7 @@ const labels: Record<Outcome, string> = {
     withdrawn: "Withdrawn",
     review: "Needs review",
 };
+
 const classes: Record<Outcome, string> = {
     open: "open",
     approved: "open",
@@ -48,11 +51,13 @@ const classes: Record<Outcome, string> = {
     withdrawn: "passed",
     review: "unclassified",
 };
+
 const dollars = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
     maximumFractionDigits: 2,
 });
+
 const numbers = new Intl.NumberFormat("en-US");
 const currency = (cents: number | null) => (cents === null ? "—" : dollars.format(cents / 100));
 const count = (n: number | null) => (n === null ? "—" : numbers.format(n));
@@ -177,6 +182,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
         e.preventDefault();
         void load(periods);
     }
+
     async function unlock(e: FormEvent) {
         e.preventDefault();
         if (await load(report.periods, secret)) {
@@ -184,11 +190,13 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
             setSecret("");
         }
     }
+
     function lock() {
         setCredential("");
         setSecret("");
         void load(report.periods, "");
     }
+
     function accessPanel(description: string) {
         return (
             <section className="card">
@@ -216,6 +224,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
             </section>
         );
     }
+
     function exportQuotes() {
         const escape = (value: string | number | null) => {
             const safe =
@@ -224,6 +233,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                     : String(value ?? "");
             return '"' + safe.replaceAll('"', '""') + '"';
         };
+        
         const csv = [
             "file,document,agency,creation_date,outcome,source_status,quote_subtotal_cents,reporting_doc_status,award_document,award_date,award_source_status",
             ...filtered.map((row) =>

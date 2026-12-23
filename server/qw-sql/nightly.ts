@@ -10,8 +10,8 @@ const calendar = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
     hourCycle: "h23",
 });
-const localParts = (date: Date) =>
-    Object.fromEntries(calendar.formatToParts(date).map((part) => [part.type, part.value]));
+
+const localParts = (date: Date) => Object.fromEntries(calendar.formatToParts(date).map((part) => [part.type, part.value]));
 const localDay = (parts: Record<string, string>) => [parts.year, parts.month, parts.day].join("-");
 
 async function refreshedToday(day: string) {
