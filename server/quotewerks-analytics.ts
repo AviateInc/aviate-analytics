@@ -3,11 +3,13 @@ import { buildAnalytics, type Opportunity, type Status } from "./analytics";
 import {
     buildAviateReport,
     isEligibleOrderDocument,
+    orderDate,
     parseFileNumber,
     type DateRange,
     type ReportDocument,
     type ReportPeriods,
 } from "./aviate-reporting";
+import { reconcileTracker, type TrackerSnapshot } from "./tracker-reporting";
 
 export type RequestedPeriods = Partial<ReportPeriods>;
 
@@ -39,14 +41,14 @@ function reportingToday() {
         month: "2-digit",
         day: "2-digit",
     }).formatToParts();
-
     return ["year", "month", "day"]
         .map((type) => parts.find((part) => part.type === type)?.value)
         .join("-");
 }
 
 export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, management: boolean) {
-    const { rows } = await pool.query<StoredDocument>(`
+    const [documents, trackerSnapshot] = await Promise.all([
+        pool.query<StoredDocument>(`
     SELECT h.id::text AS id, COALESCE(h.doc_no, '') AS number, COALESCE(h.doc_type, '') AS type,
       COALESCE(h.doc_status, '') AS status, h.doc_date::text AS date, h.created_date::text AS created,
       h.expiration_date::text AS expires, h.last_modified::text AS modified,
@@ -58,9 +60,28 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
     FROM quote_werks.document_headers h
     LEFT JOIN quote_werks.import_state s ON s.singleton
     WHERE upper(btrim(COALESCE(h.doc_type, ''))) IN ('QUOTE','ORDER');
-  `);
+  `),
+        pool
+            .query<TrackerSnapshot>(
+                "SELECT imported_at, quotes, orders FROM tracker.snapshot WHERE singleton",
+            )
+            .catch((error) => {
+                if (error.code === "42P01" || error.code === "3F000") {
+                    return null;
+                }
+                throw error;
+            }),
+    ]);
 
     const asOf = requested.asOf ?? reportingToday();
+    const stored = documents.rows.map((row) => ({
+        ...row,
+        subtotal: cents(row.subtotal),
+        profit: cents(row.profit),
+    }));
+    const snapshot = trackerSnapshot?.rows[0];
+    const reconciled = snapshot ? reconcileTracker(stored, snapshot, asOf) : null;
+    const rows = reconciled?.rows ?? stored;
 
     let latestCohort = "";
     let latestOrder = "";
@@ -69,8 +90,8 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
     for (const row of rows) {
         const type = row.type.trim().toUpperCase();
         const file = parseFileNumber(row.number);
-        const date = row.date ?? "";
-        const created = row.created ?? date;
+        const date = orderDate(row) ?? "";
+        const created = row.created ?? row.date ?? "";
 
         if (
             type === "QUOTE" &&
@@ -88,8 +109,8 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
             latestOrder = date;
         }
 
-        if (type === "ORDER" && date <= asOf && date > latestOrderType) {
-            latestOrderType = date;
+        if (type === "ORDER" && row.date && row.date <= asOf && row.date > latestOrderType) {
+            latestOrderType = row.date;
         }
     }
 
@@ -101,10 +122,11 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
     };
 
     const report = buildAviateReport(
-        rows.map((row) => ({ ...row, subtotal: cents(row.subtotal), profit: cents(row.profit) })),
+        rows,
         periods,
         management,
-        rows[0]?.imported_at?.toISOString() ?? null,
+        documents.rows[0]?.imported_at?.toISOString() ?? null,
+        reconciled?.tracker,
     );
 
     const statusMap = {
@@ -114,6 +136,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         open: "open",
         approved: "open",
         withdrawn: "passed",
+        dropped: "passed",
         sourcesSought: "unclassified",
         review: "unclassified",
     } satisfies Record<string, Status>;
@@ -137,7 +160,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         "quotewerks",
         latestCohort || null,
     );
-    
+
     // The compatibility fields describe quote cohorts. Financial and award periods are in reporting.
     return {
         ...compatible,

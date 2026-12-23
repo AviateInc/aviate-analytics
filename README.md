@@ -85,6 +85,18 @@ With the imported snapshot and `.env.local` configured, run `docker compose up -
 
 The current read-only source is the QuoteWerks Desktop v26 `QuoteWerks` database on `truenas:11433`. The importer uses the LAN address because that hostname does not resolve inside Docker on the current workstation. Its self-signed certificate is pinned to the previously observed fingerprint and validated on connect. A QuoteWerks Web REST adapter requires the tenant endpoint, authorized read-only API credentials and verified field mappings. [QuoteWerks Web REST API](https://info.quotewerks.com/knowledge-base/what-is-the-quotewerks-web-rest-api)
 
+### Tracker status and purchase reconciliation
+
+On the Windows workstation with Tracker installed, run this from the repository after starting the analytics API.
+
+```powershell
+powershell.exe -NoProfile -File scripts/refresh-tracker.ps1
+```
+
+The script uses the current Windows user's Tracker links and opens the Access file and its recordsets read-only. It stages a single snapshot in PostgreSQL with records from the standard, Grainger, GSA, and roofing tables. It uses the Tracker file under the Windows user's app data by default. Use `-TrackerPath` for another installation. Failed imports leave the last successful snapshot available. On the configured workstation, Windows Task Scheduler runs the Tracker refresh after the QuoteWerks refresh starts. The Windows account must be signed in and Docker must be running. The last successful Tracker import date appears in the dashboard.
+
+With a Tracker snapshot present, Analytics corroborates QuoteWerks order-type documents by normalized base file and purchase number, using the invoice to check the match. Repeating an invoice across known purchases or opportunities is permitted when Tracker supports each match. Tracker PO receipt dates set the reporting period. QuoteWerks supplies pretax amounts, profit, original ownership, Prepared By, and the transaction Sales Rep. Unmatched orders without a literal QuoteWerks Order status and conflicting matches stay in the source exceptions. A cancellation status or date excludes the affected purchase. P2 and later remain purchase activity. A Tracker quote marked Awarded without qualifying first-order evidence needs review. Dropped is separate from a timed-out loss and stays outside the win-rate denominator pending an agreed definition.
+
 ### Edge cases and source checks
 
 | Case | Reporting treatment |

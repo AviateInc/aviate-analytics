@@ -17,27 +17,21 @@ test("SQL connection uses TLS with certificate validation and read-only intent",
     assert.equal(cfg.options?.readOnlyIntent, true);
     assert.equal(cfg.pool?.max, 1);
 });
+
 test("named instance and explicit port are mutually exclusive", () => {
-    assert.throws(
-        () => readSqlConfig({ ...example, QW_SQL_PORT: "1433", QW_SQL_INSTANCE: "QW" }),
-        /QW_SQL_PORT/,
-    );
+    assert.throws(() => readSqlConfig({ ...example, QW_SQL_PORT: "1433", QW_SQL_INSTANCE: "QW" }), /QW_SQL_PORT/);
     assert.equal(readSqlConfig({ ...example, QW_SQL_INSTANCE: "QW" }).options?.instanceName, "QW");
     assert.equal(readSqlConfig({ ...example, QW_SQL_INSTANCE: "QW" }).port, undefined);
 });
+
 test("missing credentials fail without echoing secrets", () => {
-    assert.throws(
-        () => readSqlConfig({ ...example, QW_SQL_HOST: undefined }),
-        (error) =>
-            error instanceof Error &&
-            /QW_SQL_HOST/.test(error.message) &&
-            !error.message.includes(example.QW_SQL_PASSWORD),
+    assert.throws(() => readSqlConfig({ ...example, QW_SQL_HOST: undefined }), (error) =>
+        error instanceof Error &&
+        /QW_SQL_HOST/.test(error.message) &&
+        !error.message.includes(example.QW_SQL_PASSWORD),
     );
 });
 
 test("an alternate certificate identity requires an explicit trust anchor", () => {
-    assert.throws(
-        () => readSqlConfig({ ...example, QW_SQL_CERTIFICATE_NAME: "expected-certificate-name" }),
-        /QW_SQL_CERTIFICATE_NAME/,
-    );
+    assert.throws(() => readSqlConfig({ ...example, QW_SQL_CERTIFICATE_NAME: "expected-certificate-name" }), /QW_SQL_CERTIFICATE_NAME/);
 });

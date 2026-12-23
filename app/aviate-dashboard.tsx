@@ -38,6 +38,7 @@ const labels: Record<Outcome, string> = {
     dead: "Dead / lost",
     expired: "Timed-out loss",
     withdrawn: "Withdrawn",
+    dropped: "Dropped",
     review: "Needs review",
 };
 
@@ -49,6 +50,7 @@ const classes: Record<Outcome, string> = {
     dead: "lost",
     expired: "lost",
     withdrawn: "passed",
+    dropped: "passed",
     review: "unclassified",
 };
 
@@ -82,7 +84,7 @@ function DateFields({
     return (
         <fieldset className="report-dates">
             <legend>{label}</legend>
-            
+
             <label>
                 From
                 <input
@@ -94,7 +96,7 @@ function DateFields({
                     required
                 />
             </label>
-            
+
             <label>
                 To
                 <input
@@ -133,6 +135,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         row.agency,
                         row.docStatus,
                         row.sourceStatus,
+                        row.trackerStatus ?? "",
                         row.awardDocument?.number ?? "",
                     ].some((value) => value.toLowerCase().includes(search.trim().toLowerCase())),
             ),
@@ -142,7 +145,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     const unavailable = report.evidenceUnavailable;
     const orderMoney = (value: number) => currency(unavailable ? null : value);
     const orderCount = (value: number) => count(unavailable ? null : value);
-    const awardRevenue = report.finance.missingValues ? "Known pretax values" : "Pretax purchase subtotal";
+    const awardRevenue = report.finance.missingValues
+        ? "Known pretax values"
+        : "Pretax purchase subtotal";
 
     async function load(next: ReportPeriods, access = credential) {
         setBusy(true);
@@ -224,7 +229,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             onChange={(e) => setSecret(e.target.value)}
                         />
                     </label>
-                    
+
                     <button className="primary" disabled={busy}>
                         Unlock reports
                     </button>
@@ -243,7 +248,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
         };
 
         const csv = [
-            "file,document,agency,creation_date,outcome,source_status,quote_subtotal_cents,reporting_doc_status,award_document,award_date,award_source_status",
+            "file,document,agency,creation_date,outcome,source_status,quote_subtotal_cents,reporting_doc_status,award_document,award_date,award_source_status,tracker_status,award_date_source",
             ...filtered.map((row) =>
                 [
                     row.base,
@@ -257,16 +262,22 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                     row.awardDocument?.number ?? null,
                     row.awardDocument?.date ?? null,
                     row.awardDocument?.sourceStatus ?? null,
+                    row.trackerStatus,
+                    row.awardDocument?.dateSource ??
+                        (row.awardDocument ? "QuoteWerks document date" : null),
                 ]
                     .map(escape)
                     .join(","),
             ),
         ].join("\r\n");
+
         const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
         const link = document.createElement("a");
+
         link.href = url;
         link.download = "aviate-quotewerks-quotes.csv";
         link.click();
+
         URL.revokeObjectURL(url);
     }
 
@@ -285,7 +296,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         ANALYTICS<small>AVIATE ENTERPRISES, INC.</small>
                     </span>
                 </div>
+
                 <div className="nav-label">REPORTS</div>
+
                 <nav aria-label="Reporting navigation">
                     {destinations.map(({ name, icon: Icon }) => (
                         <button
@@ -302,11 +315,13 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         </button>
                     ))}
                 </nav>
+
                 <div className="side-bottom">
                     <div className="side-source">
                         <span className="source-icon">
                             <Database size={18} />
                         </span>
+
                         <div>
                             <strong>QuoteWerks Desktop</strong>
                             <small>
@@ -317,17 +332,21 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                     </div>
                 </div>
             </aside>
+
             <div className="workspace">
                 <header className="topbar">
                     <div>
                         Contracting intelligence <span className="breadcrumb">/ {view}</span>
                     </div>
+
                     <div className="top-actions">
                         <span className="demo-badge">
                             <i />
                             QuoteWerks data
                         </span>
+
                         <ThemeToggle />
+
                         <button
                             className="icon-button"
                             aria-label="Refresh analytics"
@@ -338,6 +357,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         </button>
                     </div>
                 </header>
+
                 <main>
                     <div className="page-head">
                         <div>
@@ -350,20 +370,26 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     ? " • Imported " +
                                       new Date(report.importedAt).toLocaleDateString()
                                     : ""}
+                                {report.tracker &&
+                                    " • Tracker imported " +
+                                        new Date(report.tracker.importedAt).toLocaleDateString()}
                             </p>
                         </div>
                     </div>
+
                     {unavailable && (
                         <div className="notice" role="status">
                             <strong>Order linkage needs review.</strong> The snapshot has eligible
                             order documents that could not be linked to distinct purchases.
                         </div>
                     )}
+
                     {error && (
                         <div className="notice" role="alert">
                             {error}
                         </div>
                     )}
+
                     {view !== "Data quality" && (
                         <form onSubmit={apply} className="report-periods">
                             {(["cohort", "awards", "purchases"] as const).map((key, index) => (
@@ -382,6 +408,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     }
                                 />
                             ))}
+
                             <label className="report-as-of">
                                 Outcomes as of
                                 <input
@@ -396,11 +423,13 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     required
                                 />
                             </label>
+
                             <button className="primary" type="submit" disabled={busy}>
                                 {busy ? "Loading…" : "Apply dates"}
                             </button>
                         </form>
                     )}
+
                     {view === "Overview" && (
                         <>
                             <div className="metrics">
@@ -468,6 +497,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     </section>
                                 ))}
                             </div>
+
                             <section className="card table-card">
                                 <div className="card-heading">
                                     <div>
@@ -479,6 +509,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         </p>
                                     </div>
                                 </div>
+
                                 <div className="table-scroll">
                                     <table>
                                         <thead>
@@ -495,6 +526,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                 <th>Weighted margin</th>
                                             </tr>
                                         </thead>
+
                                         <tbody>
                                             {report.monthly.map((row) => {
                                                 const covers = (range: DateRange) =>
@@ -556,6 +588,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                             })}
                                         </tbody>
                                     </table>
+
                                     {!report.monthly.length && (
                                         <p className="no-results">
                                             No records in the selected periods.
@@ -563,6 +596,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     )}
                                 </div>
                             </section>
+
                             <section className="card">
                                 <div className="card-heading">
                                     <div>
@@ -573,6 +607,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         </p>
                                     </div>
                                 </div>
+
                                 <div className="outcome-list">
                                     {(Object.keys(labels) as Outcome[]).map((key) => (
                                         <div key={key}>
@@ -591,6 +626,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             </section>
                         </>
                     )}
+
                     {view === "Quotes" && (
                         <section className="card table-card">
                             <div className="card-heading">
@@ -606,6 +642,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     Export CSV
                                 </button>
                             </div>
+
                             <div className="table-filters">
                                 <label className="search">
                                     <input
@@ -618,6 +655,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         }}
                                     />
                                 </label>
+
                                 <select
                                     aria-label="Opportunity outcome"
                                     value={outcome}
@@ -634,6 +672,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     ))}
                                 </select>
                             </div>
+
                             <div className="table-scroll">
                                 <table>
                                     <thead>
@@ -644,10 +683,12 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                             <th>Created</th>
                                             <th>Aviate DocStatus</th>
                                             <th>QuoteWerks status</th>
+                                            {report.tracker && <th>Tracker status</th>}
                                             <th>Award document</th>
                                             <th>Pretax value</th>
                                         </tr>
                                     </thead>
+
                                     <tbody>
                                         {filtered.slice(0, limit).map((row) => (
                                             <tr key={row.base}>
@@ -664,6 +705,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                     {row.agedOpen && " Over 30 days"}
                                                 </td>
                                                 <td>{row.sourceStatus || "—"}</td>
+                                                {report.tracker && (
+                                                    <td>{row.trackerStatus || "—"}</td>
+                                                )}
                                                 <td title={row.awardDocument?.sourceStatus}>
                                                     {row.awardDocument?.number || "—"}
                                                 </td>
@@ -672,10 +716,12 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         ))}
                                     </tbody>
                                 </table>
+
                                 {!filtered.length && (
                                     <p className="no-results">No matching opportunities.</p>
                                 )}
                             </div>
+
                             {filtered.length > limit && (
                                 <button
                                     className="secondary show-quotes"
@@ -686,6 +732,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             )}
                         </section>
                     )}
+
                     {view === "Agencies" && (
                         <BreakdownTable
                             title="Agency performance"
@@ -693,6 +740,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             unavailable={unavailable}
                         />
                     )}
+
                     {view === "Order activity" && <RecordedOrderActivity report={report} />}
                     {view === "BPA purchases" && (
                         <section className="card">
@@ -705,11 +753,13 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     </p>
                                 </div>
                             </div>
+
                             {report.bpas.length === 0 && (
                                 <p className="no-results">
                                     No qualifying BPA activity in the selected purchase period.
                                 </p>
                             )}
+
                             {report.bpas.map((bpa) => (
                                 <details className="bpa-contract" key={bpa.base}>
                                     <summary>
@@ -717,6 +767,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         {count(bpa.purchases)} purchases ·{" "}
                                         {currency(bpa.orderValue)} · {currency(bpa.profit)} profit
                                     </summary>
+
                                     <div className="table-scroll">
                                         <table>
                                             <thead>
@@ -732,9 +783,10 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                     )}
                                                 </tr>
                                             </thead>
+
                                             <tbody>
                                                 {bpa.transactions.map((row, index) => (
-                                                    <tr key={row.invoice ?? index}>
+                                                    <tr key={row.number + ":" + index}>
                                                         <td>
                                                             {row.purchase
                                                                 ? "P" + row.purchase
@@ -743,7 +795,12 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                                   : "Unnumbered"}
                                                         </td>
                                                         <td>{row.invoice ?? "—"}</td>
-                                                        <td>{row.date ?? "—"}</td>
+                                                        <td>
+                                                            {row.date ?? "—"}
+                                                            {row.dateSource && (
+                                                                <div>{row.dateSource}</div>
+                                                            )}
+                                                        </td>
                                                         <td>{currency(row.value)}</td>
                                                         <td>{currency(row.profit)}</td>
                                                         <td>{row.isAward ? "Yes" : "—"}</td>
@@ -763,6 +820,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             ))}
                         </section>
                     )}
+
                     {view === "Specialists" &&
                         (!credential || !report.staff ? (
                             accessPanel(
@@ -777,6 +835,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                 >
                                     Lock management reports
                                 </button>
+
                                 <SpecialistPerformance
                                     specialists={report.staff.specialists}
                                     quotes={report.quotes}
@@ -785,6 +844,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                 />
                             </>
                         ))}
+
                     {view === "Management" &&
                         (!credential || !report.staff ? (
                             accessPanel(
@@ -854,6 +914,26 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                             "QuoteWerks records with an exact Order status",
                                             report.diagnostics.exactOrderStatuses,
                                         ],
+                                        ...(report.tracker
+                                            ? ([
+                                                  [
+                                                      "QuoteWerks order records corroborated by Tracker",
+                                                      report.diagnostics.trackerConfirmedOrders,
+                                                  ],
+                                                  [
+                                                      "QuoteWerks order records canceled in Tracker",
+                                                      report.diagnostics.trackerCancelledOrders,
+                                                  ],
+                                                  [
+                                                      "QuoteWerks order records needing Tracker reconciliation",
+                                                      report.diagnostics.trackerOrdersForReview,
+                                                  ],
+                                                  [
+                                                      "Tracker order records without a QuoteWerks match",
+                                                      report.tracker.unmatchedOrders,
+                                                  ],
+                                              ] as const)
+                                            : []),
                                         [
                                             "Order documents eligible before matching",
                                             report.diagnostics.eligibleOrderDocuments,

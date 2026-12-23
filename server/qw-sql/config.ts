@@ -7,6 +7,7 @@ const optionalString = z.preprocess(
     (v) => (v === "" ? undefined : v),
     z.string().trim().min(1).optional(),
 );
+
 const settings = z
     .object({
         QW_SQL_HOST: z.string().trim().min(1),
@@ -32,12 +33,15 @@ const settings = z
 
 export function readSqlConfig(env: Record<string, string | undefined>): config {
     const parsed = settings.safeParse(env);
+
     if (!parsed.success) {
         const fields = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))];
         throw new Error(`Invalid or missing QuoteWerks SQL configuration: ${fields.join(", ")}`);
     }
+
     const s = parsed.data;
     let ca: string | undefined;
+
     if (s.QW_SQL_CA_CERTIFICATE) {
         try {
             ca = new X509Certificate(Buffer.from(s.QW_SQL_CA_CERTIFICATE, "base64")).toString();
@@ -47,6 +51,7 @@ export function readSqlConfig(env: Record<string, string | undefined>): config {
             );
         }
     }
+    
     return {
         server: s.QW_SQL_HOST,
         database: s.QW_SQL_DATABASE,

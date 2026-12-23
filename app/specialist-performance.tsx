@@ -254,46 +254,22 @@ export default function SpecialistPerformance({
                                         const purchase = within(row.month, periods.purchases);
                                         return (
                                             <tr key={row.month}>
-                                                <th scope="row">
-                                                    {monthName.format(
-                                                        new Date(row.month + "-01T00:00:00Z"),
-                                                    )}
-                                                </th>
+                                                <th scope="row">{monthName.format(new Date(row.month + "-01T00:00:00Z"))}</th>
                                                 <td>{creation ? number(row.total) : "—"}</td>
                                                 <td>{creation ? number(row.assigned) : "—"}</td>
                                                 <td>{creation ? number(row.assignedOpen) : "—"}</td>
-                                                <td>
-                                                    {creation ? number(row.assignedAgedOpen) : "—"}
-                                                </td>
+                                                <td>{creation ? number(row.assignedAgedOpen) : "—"}</td>
                                                 <td>{creation ? money(row.quotedValue) : "—"}</td>
-                                                <td>
-                                                    {purchase
-                                                        ? number(row.orderDocumentCount)
-                                                        : "—"}
-                                                </td>
-                                                <td>
-                                                    {purchase
-                                                        ? money(row.orderDocumentSubtotal)
-                                                        : "—"}
-                                                </td>
-                                                <td>
-                                                    {creation
-                                                        ? orderNumber(row.counts.awarded)
-                                                        : "—"}
-                                                </td>
+                                                <td>{purchase ? number(row.orderDocumentCount) : "—"}</td>
+                                                <td>{purchase ? money(row.orderDocumentSubtotal) : "—"}</td>
+                                                <td>{creation ? orderNumber(row.counts.awarded) : "—"}</td>
                                                 <td>{creation ? number(row.losses) : "—"}</td>
                                                 <td>{creation ? percent(row.winRate) : "—"}</td>
                                                 <td>{award ? orderNumber(row.awards) : "—"}</td>
-                                                <td>
-                                                    {purchase ? orderNumber(row.purchases) : "—"}
-                                                </td>
-                                                <td>
-                                                    {purchase ? orderMoney(row.orderValue) : "—"}
-                                                </td>
+                                                <td>{purchase ? orderNumber(row.purchases) : "—"}</td>
+                                                <td>{purchase ? orderMoney(row.orderValue) : "—"}</td>
                                                 <td>{purchase ? orderMoney(row.profit) : "—"}</td>
-                                                <td>
-                                                    {purchase ? percent(row.weightedMargin) : "—"}
-                                                </td>
+                                                <td>{purchase ? percent(row.weightedMargin) : "—"}</td>
                                             </tr>
                                         );
                                     })}
@@ -340,9 +316,7 @@ export default function SpecialistPerformance({
                                             <td>{quote.awardDocument?.number || "—"}</td>
                                             <td>{quote.originalRep}</td>
                                             <td>{quote.assignedRep}</td>
-                                            <td>
-                                                {quote.value === null ? "—" : money(quote.value)}
-                                            </td>
+                                            <td>{quote.value === null ? "—" : money(quote.value)}</td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -354,12 +328,9 @@ export default function SpecialistPerformance({
                                 </p>
                             )}
                         </div>
-                        
+
                         {visibleQuotes.length > limit && (
-                            <button
-                                className="secondary show-quotes"
-                                onClick={() => setLimit((value) => value + 50)}
-                            >
+                            <button className="secondary show-quotes" onClick={() => setLimit((value) => value + 50)}>
                                 Show more quotes
                             </button>
                         )}
