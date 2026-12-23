@@ -12,7 +12,10 @@ const settings = z.object({
   QW_SQL_PORT: z.preprocess(v => v === '' || v === undefined ? undefined : v, z.coerce.number().int().min(1).max(65535).optional()),
   QW_SQL_INSTANCE: optionalString,
   QW_SQL_CA_CERTIFICATE: optionalString,
-}).refine(v => !(v.QW_SQL_PORT && v.QW_SQL_INSTANCE), {message:'Specify either a port or a named instance, not both',path:['QW_SQL_PORT']});
+  QW_SQL_CERTIFICATE_NAME: optionalString,
+}).refine(v => !(v.QW_SQL_PORT && v.QW_SQL_INSTANCE), {message:'Specify either a port or a named instance, not both',path:['QW_SQL_PORT']})
+  .refine(v => !v.QW_SQL_CERTIFICATE_NAME || !!v.QW_SQL_CA_CERTIFICATE,
+    {message:'An alternate certificate name requires an explicitly trusted certificate',path:['QW_SQL_CERTIFICATE_NAME']});
 
 export function readSqlConfig(env: Record<string,string|undefined>): config {
   const parsed = settings.safeParse(env);
@@ -38,6 +41,7 @@ export function readSqlConfig(env: Record<string,string|undefined>): config {
       encrypt:true, trustServerCertificate:false, readOnlyIntent:true,
       ...(s.QW_SQL_INSTANCE ? {instanceName:s.QW_SQL_INSTANCE} : {}),
       ...(ca ? {cryptoCredentialsDetails:{ca}} : {}),
+      ...(s.QW_SQL_CERTIFICATE_NAME ? {serverName:s.QW_SQL_CERTIFICATE_NAME} : {}),
       appName:'AviateAnalyticsDiscovery',
     },
   };

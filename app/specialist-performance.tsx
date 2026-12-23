@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AviateReport, DateRange, Outcome } from '../server/aviate-reporting';
+import type { AviateReport, DateRange } from '../server/aviate-reporting';
 
 type Specialist = NonNullable<AviateReport['staff']>['specialists'][number];
 type Props = {
@@ -14,10 +14,6 @@ const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'U
 const monthName = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const percent = (value: number | null) => value === null ? '—' : (value * 100).toFixed(1) + '%';
 const within = (month: string, period: DateRange) => month >= period.from.slice(0, 7) && month <= period.to.slice(0, 7);
-const outcomeNames: Record<Outcome, string> = {
-  open: 'Open', approved: 'Approved / submitted', sourcesSought: 'Sources sought', awarded: 'Awarded',
-  dead: 'Dead / lost', expired: 'Timed-out loss', withdrawn: 'Withdrawn', review: 'Needs review',
-};
 
 export default function SpecialistPerformance({ specialists, quotes, periods, evidenceUnavailable }: Props) {
   const [name, setName] = useState('');
@@ -37,7 +33,7 @@ export default function SpecialistPerformance({ specialists, quotes, periods, ev
   return <>
     <section className="card table-card">
       <div className="card-heading"><div><h2>Contract Specialist performance</h2>
-        <p>Opportunity and win credit follow the original Sales Rep. Current assignments follow the latest active quote. Purchase dollars follow the Sales Rep on each order.</p></div></div>
+        <p>Opportunity and win credit follow the original Sales Rep. Current assignments follow the latest active quote. Recorded order documents and confirmed purchases follow the Sales Rep on each document.</p></div></div>
       <div className="table-filters"><label className="specialist-select">Contract Specialist
         <select value={selected?.name ?? ''} onChange={event => select(event.target.value)}>
           <option value="">All specialists</option>
@@ -45,11 +41,13 @@ export default function SpecialistPerformance({ specialists, quotes, periods, ev
         </select></label></div>
       {!selected && <div className="table-scroll"><table>
         <thead><tr><th>Specialist</th><th>Originated</th><th>Assigned</th><th>Active pipeline</th><th>Source open over 30 days</th>
-          <th>Pretax quote value</th><th>Cohort win rate</th><th>Awards received</th><th>Purchases</th><th>Order value</th><th>Profit</th><th>Weighted margin</th></tr></thead>
+          <th>Pretax quote value</th><th>Order documents</th><th>Document subtotal</th><th>Cohort wins</th><th>Cohort losses</th><th>Cohort win rate</th><th>Awards received</th><th>Purchases</th><th>Order value</th><th>Profit</th><th>Weighted margin</th></tr></thead>
         <tbody>{specialists.map(person => <tr key={person.name}>
           <th scope="row"><button type="button" className="specialist-link" onClick={() => select(person.name)}>{person.name}</button></th>
           <td>{number(person.total)}</td><td>{number(person.assigned)}</td><td>{number(person.assignedOpen)}</td><td>{number(person.assignedAgedOpen)}</td>
-          <td>{money(person.quotedValue)}</td><td>{percent(person.winRate)}</td><td>{orderNumber(person.awards)}</td><td>{orderNumber(person.purchases)}</td>
+          <td>{money(person.quotedValue)}</td><td>{number(person.orderDocumentCount)}</td><td>{money(person.orderDocumentSubtotal)}</td>
+          <td>{orderNumber(person.counts.awarded)}</td><td>{number(person.losses)}</td><td>{percent(person.winRate)}</td>
+          <td>{orderNumber(person.awards)}</td><td>{orderNumber(person.purchases)}</td>
           <td>{orderMoney(person.orderValue)}</td><td>{orderMoney(person.profit)}</td><td>{percent(person.weightedMargin)}</td>
         </tr>)}</tbody>
       </table>{!specialists.length && <p className="no-results">No specialist activity in the selected periods.</p>}</div>}
@@ -60,7 +58,9 @@ export default function SpecialistPerformance({ specialists, quotes, periods, ev
           ['Opportunities originated', number(selected.total), 'Pretax quotes: ' + money(selected.quotedValue)],
           ['Current assignments', number(selected.assigned), number(selected.assignedOpen) + ' in active pipeline'],
           ['Source open over 30 days', number(selected.assignedAgedOpen), 'As of ' + periods.asOf],
-          ['Cohort win rate', percent(selected.winRate), orderNumber(selected.awards) + ' awards in the award period'],
+          ['Recorded order documents', number(selected.orderDocumentCount), 'Known pretax document subtotal ' + money(selected.orderDocumentSubtotal)],
+          ['Cohort win rate', percent(selected.winRate), orderNumber(selected.counts.awarded) + ' wins and ' + number(selected.losses) + ' losses'],
+          ['Awards received', orderNumber(selected.awards), 'First awards in the award period'],
           ['Order value', orderMoney(selected.orderValue), orderNumber(selected.purchases) + ' purchases in the purchase period'],
           ['Orders on own opportunities', orderMoney(selected.ownOrderValue), 'Credited purchase dollars'],
           ['Orders on others’ opportunities', orderMoney(selected.otherOrderValue), 'Credited purchase dollars'],
@@ -72,7 +72,7 @@ export default function SpecialistPerformance({ specialists, quotes, periods, ev
         <div className="card-heading"><div><h2>Monthly specialist activity</h2><p>Originations and current assignments are grouped by opportunity creation month. Awards and purchases use their own periods.</p></div></div>
         <div className="table-scroll"><table>
           <thead><tr><th>Month</th><th>Originated</th><th>Assigned</th><th>Active pipeline</th><th>Source open over 30 days</th><th>Pretax quote value</th>
-            <th>Cohort win rate</th><th>Awards received</th><th>Purchases</th><th>Order value</th><th>Profit</th><th>Weighted margin</th></tr></thead>
+            <th>Order documents</th><th>Document subtotal</th><th>Cohort wins</th><th>Cohort losses</th><th>Cohort win rate</th><th>Awards received</th><th>Purchases</th><th>Order value</th><th>Profit</th><th>Weighted margin</th></tr></thead>
           <tbody>{selected.monthly.map(row => {
             const creation = within(row.month, periods.cohort);
             const award = within(row.month, periods.awards);
@@ -80,7 +80,9 @@ export default function SpecialistPerformance({ specialists, quotes, periods, ev
             return <tr key={row.month}><th scope="row">{monthName.format(new Date(row.month + '-01T00:00:00Z'))}</th>
               <td>{creation ? number(row.total) : '—'}</td><td>{creation ? number(row.assigned) : '—'}</td>
               <td>{creation ? number(row.assignedOpen) : '—'}</td><td>{creation ? number(row.assignedAgedOpen) : '—'}</td>
-              <td>{creation ? money(row.quotedValue) : '—'}</td><td>{creation ? percent(row.winRate) : '—'}</td>
+              <td>{creation ? money(row.quotedValue) : '—'}</td><td>{purchase ? number(row.orderDocumentCount) : '—'}</td>
+              <td>{purchase ? money(row.orderDocumentSubtotal) : '—'}</td><td>{creation ? orderNumber(row.counts.awarded) : '—'}</td>
+              <td>{creation ? number(row.losses) : '—'}</td><td>{creation ? percent(row.winRate) : '—'}</td>
               <td>{award ? orderNumber(row.awards) : '—'}</td><td>{purchase ? orderNumber(row.purchases) : '—'}</td>
               <td>{purchase ? orderMoney(row.orderValue) : '—'}</td><td>{purchase ? orderMoney(row.profit) : '—'}</td>
               <td>{purchase ? percent(row.weightedMargin) : '—'}</td></tr>;
@@ -89,9 +91,10 @@ export default function SpecialistPerformance({ specialists, quotes, periods, ev
       <section className="card table-card">
         <div className="card-heading"><div><h2>Specialist quote register</h2><p>{number(visibleQuotes.length)} opportunities originated by or currently assigned to {selected.name}.</p></div></div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Base file</th><th>Agency</th><th>Created</th><th>Outcome</th><th>Original Sales Rep</th><th>Assigned Sales Rep</th><th>Pretax quote value</th></tr></thead>
+          <thead><tr><th>Base file</th><th>Agency</th><th>Created</th><th>Aviate DocStatus</th><th>QuoteWerks status</th><th>Award document</th><th>Original Sales Rep</th><th>Assigned Sales Rep</th><th>Pretax quote value</th></tr></thead>
           <tbody>{visibleQuotes.slice(0, limit).map(quote => <tr key={quote.base}>
-            <th scope="row">{quote.base}</th><td>{quote.agency}</td><td>{quote.created}</td><td>{outcomeNames[quote.outcome]}</td>
+            <th scope="row">{quote.base}</th><td>{quote.agency}</td><td>{quote.created}</td><td>{quote.docStatus}</td>
+            <td>{quote.sourceStatus || '—'}</td><td>{quote.awardDocument?.number || '—'}</td>
             <td>{quote.originalRep}</td><td>{quote.assignedRep}</td><td>{quote.value === null ? '—' : money(quote.value)}</td>
           </tr>)}</tbody></table>{!visibleQuotes.length && <p className="no-results">There are no matching quotes in the creation period.</p>}</div>
         {visibleQuotes.length > limit && <button className="secondary show-quotes" onClick={() => setLimit(value => value + 50)}>Show more quotes</button>}

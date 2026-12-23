@@ -1,6 +1,6 @@
 ﻿import { pool } from '../db/client';
 import { buildAnalytics, type Opportunity, type Status } from './analytics';
-import { buildAviateReport, parseFileNumber, type DateRange, type ReportDocument, type ReportPeriods } from './aviate-reporting';
+import { buildAviateReport, isEligibleOrderDocument, parseFileNumber, type DateRange, type ReportDocument, type ReportPeriods } from './aviate-reporting';
 
 export type RequestedPeriods = Partial<ReportPeriods>;
 
@@ -42,8 +42,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
       s.imported_at
     FROM quote_werks.document_headers h
     LEFT JOIN quote_werks.import_state s ON s.singleton
-    WHERE upper(btrim(COALESCE(h.doc_type, ''))) IN ('QUOTE','ORDER')
-      OR (upper(btrim(COALESCE(h.doc_status, ''))) = 'ORDER' AND upper(btrim(COALESCE(h.doc_type, ''))) <> 'INVOICE');
+    WHERE upper(btrim(COALESCE(h.doc_type, ''))) IN ('QUOTE','ORDER');
   `);
   const asOf = requested.asOf ?? reportingToday();
   let latestCohort = '';
@@ -51,13 +50,12 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
   let latestOrderType = '';
   for (const row of rows) {
     const type = row.type.trim().toUpperCase();
-    const status = row.status.trim().toUpperCase();
     const file = parseFileNumber(row.number);
     const date = row.date ?? '';
     const created = row.created ?? date;
     if (type === 'QUOTE' && file && !file.revision && (file.purchase ?? 1) === 1 && !file.invoice
       && created <= asOf && created > latestCohort) latestCohort = created;
-    if (status === 'ORDER' && date <= asOf && date > latestOrder) latestOrder = date;
+    if (file && isEligibleOrderDocument(row) && date <= asOf && date > latestOrder) latestOrder = date;
     if (type === 'ORDER' && date <= asOf && date > latestOrderType) latestOrderType = date;
   }
   const periods = {

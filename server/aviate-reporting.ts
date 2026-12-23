@@ -11,6 +11,8 @@ type FileNumber = { base: string; invoice: string | null; revision: number; purc
 type Document = ReportDocument & { file: FileNumber };
 export const outcomes = ['open', 'approved', 'sourcesSought', 'awarded', 'dead', 'expired', 'withdrawn', 'review'] as const;
 export type Outcome = typeof outcomes[number];
+const docStatuses = { open: 'Open', approved: 'Approved / Submitted', sourcesSought: 'Sources Sought', awarded: 'Order',
+  dead: 'Dead', expired: 'Timed-out loss', withdrawn: 'Withdrawn', review: 'Needs review' } as const satisfies Record<Outcome, string>;
 
 export function parseFileNumber(input: string): FileNumber | null {
   const match = /^(?:(\d{4})[\s-]+)?([QWFG])(\d{2})(\d{3})\s*-\s*(\d+)(?:[\s-]*([ABC]))?(.*)$/.exec(input.trim().toUpperCase());
@@ -39,15 +41,27 @@ export function parseFileNumber(input: string): FileNumber | null {
   return { base: `${prefix}${year}${ordinal}-${sequence}${variant ?? ''}`, invoice: invoice ?? null, revision, purchase };
 }
 
-type Transaction = { base: string; invoice: string | null; purchase: number | null; date: string | null;
+type Transaction = { base: string; number: string; sourceStatus: string; invoice: string | null; purchase: number | null; date: string | null;
   value: number | null; profit: number | null; rep: string; isAward: boolean };
 type Opportunity = { base: string; quote: Document | null; original: Document | null; created: string | null;
   agency: string; contact: string; outcome: Outcome; agedOpen: boolean; transactions: Transaction[] };
 type SourceException = { id: string; number: string; status: string; reason: string };
 
 const cancelled = new Set(['CANCELLED', 'CANCELED', 'VOID', 'VOIDED']);
-const statusOf = (doc: ReportDocument) => doc.status.trim().toUpperCase();
-const typeOf = (doc: ReportDocument) => doc.type.trim().toUpperCase();
+const withdrawn = new Set(['PASSED', 'NO BID', 'NO-BID']);
+const sourcesSought = new Set(['PURPLE', 'SOURCES SOUGHT', 'SOURCES-SOUGHT']);
+const approved = new Set(['BLUE', 'APPROVED', 'SUBMITTED', 'APPROVED / SUBMITTED', 'QUOTED']);
+const pendingOrder = new Set(['DRAFT', 'QUOTE', 'QUOTED', 'APPROVED', 'SUBMITTED', 'APPROVED / SUBMITTED', 'SUBMITTAL']);
+const isDead = (status: string) => ['GRAY', 'GREY', 'DEAD', 'LOST'].includes(status) || /^DEAD L[1-4]$/.test(status);
+const statusOf = (doc: Pick<ReportDocument, 'status'>) => doc.status.trim().toUpperCase();
+const typeOf = (doc: Pick<ReportDocument, 'type'>) => doc.type.trim().toUpperCase();
+
+export function isEligibleOrderDocument(doc: Pick<ReportDocument, 'type' | 'status' | 'superseded'>) {
+  const status = statusOf(doc);
+  return typeOf(doc) === 'ORDER' && !doc.superseded && !cancelled.has(status)
+    && !withdrawn.has(status) && !pendingOrder.has(status) && !sourcesSought.has(status) && !isDead(status);
+}
+
 const label = (value: string) => value.trim() || 'Unassigned';
 const validDate = (value: string | null) => value && /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1900-01-01' ? value : null;
 const beforeCutoff = (date: string | null, asOf: string) => date === null || date <= asOf;
@@ -63,18 +77,18 @@ function chooseOutcome(quote: Document | null, transactions: Transaction[], unco
   if (transactions.some(order => order.isAward)) return 'awarded';
   if (!quote) return 'review';
   const status = statusOf(quote);
-  if (['PURPLE', 'SOURCES SOUGHT', 'SOURCES-SOUGHT'].includes(status)) return 'sourcesSought';
-  if (cancelled.has(status) || ['PASSED', 'NO BID', 'NO-BID'].includes(status)) return 'withdrawn';
+  if (sourcesSought.has(status)) return 'sourcesSought';
+  if (cancelled.has(status) || withdrawn.has(status)) return 'withdrawn';
   if (unconfirmedOrder || transactions.length > 0) return 'review';
-  if (['GRAY', 'GREY', 'DEAD', 'LOST'].includes(status)) return 'dead';
-  const approved = ['BLUE', 'APPROVED', 'SUBMITTED', 'APPROVED / SUBMITTED', 'QUOTED'].includes(status);
-  if (!approved && !['OPEN', 'YELLOW'].includes(status)) return 'review';
+  if (isDead(status)) return 'dead';
+  const isApproved = approved.has(status);
+  if (!isApproved && !['OPEN', 'YELLOW'].includes(status)) return 'review';
   const date = validDate(quote.date);
   const expiration = validDate(quote.expires);
   const limit = expiration && (!date || expiration >= date) ? expiration : date;
   if (!limit) return 'review';
   if (daysBetween(limit, asOf) >= 60) return 'expired';
-  return approved ? 'approved' : 'open';
+  return isApproved ? 'approved' : 'open';
 }
 
 function groupOrders(orders: Document[], base: string, invoiceConflicts: Set<string>, diagnostics: Diagnostics): Transaction[] {
@@ -118,11 +132,10 @@ function groupOrders(orders: Document[], base: string, invoiceConflicts: Set<str
   }
   const transactions: Transaction[] = [];
   for (const { order, invoice, purchase } of latest.values()) {
-    if (cancelled.has(statusOf(order))) continue;
-    if (statusOf(order) !== 'ORDER') continue;
+    if (!isEligibleOrderDocument(order)) continue;
     const date = validDate(order.date);
     if (!date) diagnostics.undatedOrders++;
-    transactions.push({ base, invoice, purchase, date,
+    transactions.push({ base, number: order.number, sourceStatus: order.status, invoice, purchase, date,
       value: order.subtotal, profit: order.profit, rep: label(order.rep), isAward: false });
   }
   transactions.sort((a, b) => compareDate(a.date ?? '9999-12-31', b.date ?? '9999-12-31')
@@ -135,17 +148,20 @@ function groupOrders(orders: Document[], base: string, invoiceConflicts: Set<str
 
 type Diagnostics = {
   unsupportedFiles: number; conflictingMasters: number; legacyOrderTypes: number; exactOrderStatuses: number;
+  inferredOrderDocuments: number; eligibleOrderDocuments: number; orderDocumentsAwaitingReview: number;
   conflictingInvoices: number; ambiguousTransactions: number; duplicateOrderRecords: number;
   undatedOrders: number; followOnWithoutAward: number; missingCohortDates: number; creationDateFallbacks: number;
 };
 
 export function buildAviateReport(rows: ReportDocument[], periods: ReportPeriods, management: boolean, importedAt: string | null) {
   const diagnostics: Diagnostics = { unsupportedFiles: 0, conflictingMasters: 0, legacyOrderTypes: 0,
-    exactOrderStatuses: 0, conflictingInvoices: 0, ambiguousTransactions: 0, duplicateOrderRecords: 0,
+    exactOrderStatuses: 0, inferredOrderDocuments: 0, eligibleOrderDocuments: 0, orderDocumentsAwaitingReview: 0,
+    conflictingInvoices: 0, ambiguousTransactions: 0, duplicateOrderRecords: 0,
     undatedOrders: 0, followOnWithoutAward: 0, missingCohortDates: 0, creationDateFallbacks: 0 };
   const groups = new Map<string, { quotes: Document[]; orders: Document[] }>();
   const invoiceOwners = new Map<string, string>();
   const conflictingInvoices = new Set<string>();
+  const orderDocuments: ReportDocument[] = [];
   const issueGroups = new Map<string, SourceException[]>();
   function flag(row: ReportDocument, reason: string) {
     const records = issueGroups.get(reason) ?? [];
@@ -157,14 +173,24 @@ export function buildAviateReport(rows: ReportDocument[], periods: ReportPeriods
   for (const row of rows) {
     const type = typeOf(row);
     const status = statusOf(row);
-    if (type !== 'QUOTE' && type !== 'ORDER' && (status !== 'ORDER' || type === 'INVOICE')) continue;
-    const date = effectiveDate(row);
-    if (date && (!coverage || date > coverage)) coverage = date;
+    if (type !== 'QUOTE' && type !== 'ORDER') continue;
+    const date = type === 'QUOTE' ? validDate(row.created) ?? effectiveDate(row) : effectiveDate(row);
     if (!beforeCutoff(date, periods.asOf)) continue;
+    if (date && (!coverage || date > coverage)) coverage = date;
+    if (type === 'ORDER' && !row.superseded && !cancelled.has(status) && inRange(validDate(row.date), periods.purchases)) {
+      orderDocuments.push(row);
+    }
     if (status === 'ORDER') diagnostics.exactOrderStatuses++;
     if (type === 'ORDER' && status !== 'ORDER' && !cancelled.has(status)) {
       diagnostics.legacyOrderTypes++;
-      flag(row, 'Order document without Order status');
+    }
+    const eligibleOrder = isEligibleOrderDocument(row);
+    if (eligibleOrder) {
+      diagnostics.eligibleOrderDocuments++;
+      if (status !== 'ORDER') diagnostics.inferredOrderDocuments++;
+    } else if (type === 'ORDER' && !row.superseded && !cancelled.has(status)) {
+      diagnostics.orderDocumentsAwaitingReview++;
+      flag(row, 'Order document has a pending or adverse source status');
     }
     const parsed = parseFileNumber(row.number);
     const master = parseFileNumber(row.revisionMaster);
@@ -181,10 +207,9 @@ export function buildAviateReport(rows: ReportDocument[], periods: ReportPeriods
     const document: Document = { ...row, file };
     const group = groups.get(file.base) ?? { quotes: [], orders: [] };
     groups.set(file.base, group);
-    const order = type === 'ORDER' || status === 'ORDER';
-    if (order) {
+    if (type === 'ORDER') {
       group.orders.push(document);
-      if (file.invoice && !row.superseded && (status === 'ORDER' || cancelled.has(status))) {
+      if (file.invoice && !row.superseded && (eligibleOrder || cancelled.has(status))) {
         const owner = invoiceOwners.get(file.invoice);
         if (owner && owner !== file.base) conflictingInvoices.add(file.invoice);
         else invoiceOwners.set(file.invoice, file.base);
@@ -210,12 +235,13 @@ export function buildAviateReport(rows: ReportDocument[], periods: ReportPeriods
     }
     for (const order of group.orders) {
       if (order.file.invoice && conflictingInvoices.has(order.file.invoice)) flag(order, 'Invoice appears on multiple files');
-      if (statusOf(order) === 'ORDER' && !validDate(order.date)) flag(order, 'Missing award or purchase date');
+      if (isEligibleOrderDocument(order) && !validDate(order.date)) flag(order, 'Missing award or purchase date');
     }
-    const transactions = group.orders.some(doc => statusOf(doc) === 'ORDER')
-      ? groupOrders(group.orders, base, conflictingInvoices, diagnostics) : [];
+    const hasEligibleOrder = group.orders.some(isEligibleOrderDocument);
+    const transactions = hasEligibleOrder ? groupOrders(group.orders, base, conflictingInvoices, diagnostics) : [];
     if (!current && !transactions.length) continue;
-    const unconfirmedOrder = group.orders.some(doc => !doc.superseded && statusOf(doc) !== 'ORDER' && !cancelled.has(statusOf(doc)));
+    const unconfirmedOrder = (hasEligibleOrder && !transactions.length)
+      || group.orders.some(doc => !doc.superseded && !cancelled.has(statusOf(doc)) && !isEligibleOrderDocument(doc));
     const outcome = chooseOutcome(current, transactions, unconfirmedOrder, periods.asOf);
     const openDate = created ?? (current ? effectiveDate(current) : null);
     const sourceOpen = current && ['OPEN', 'YELLOW'].includes(statusOf(current));
@@ -228,23 +254,28 @@ export function buildAviateReport(rows: ReportDocument[], periods: ReportPeriods
   const cohort = opportunities.filter(opportunity => opportunity.quote && inRange(opportunity.created, periods.cohort));
   const awards = opportunities.flatMap(opportunity => opportunity.transactions.filter(order => order.isAward && inRange(order.date, periods.awards)));
   const purchases = opportunities.flatMap(opportunity => opportunity.transactions.filter(order => inRange(order.date, periods.purchases)));
-  const evidenceUnavailable = diagnostics.exactOrderStatuses === 0 && diagnostics.legacyOrderTypes > 0;
+  const evidenceUnavailable = diagnostics.eligibleOrderDocuments > 0 && !opportunities.some(row => row.transactions.length > 0);
   const cohortSummary = summarizeCohort(cohort, evidenceUnavailable);
   const finance = summarizePurchases(purchases);
   const agency = breakdown(opportunities, cohort, awards, purchases, row => row.agency, evidenceUnavailable);
-  const staff = management ? staffBreakdown(opportunities, cohort, awards, purchases, evidenceUnavailable) : null;
+  const staff = management ? staffBreakdown(opportunities, { cohort, assigned: cohort, awards, purchases, orderDocuments }, evidenceUnavailable) : null;
   const contacts = management ? breakdown(opportunities, cohort, awards, purchases,
     row => `${row.agency} / ${row.contact}`, evidenceUnavailable) : [];
   return {
     periods, coverage, importedAt, evidenceUnavailable, diagnostics, exceptions: [...issueGroups.values()].flat(), cohort: cohortSummary,
-    awards: awards.length, finance, agency, staff, contacts,
-    monthly: monthlyActivity({ cohort, assigned: cohort, awards, purchases }, evidenceUnavailable),
-    quotes: cohort.sort((a, b) => compareDate(b.created, a.created) || a.base.localeCompare(b.base)).map(row => ({
-      base: row.base, number: row.quote!.number, agency: row.agency, created: row.created!, outcome: row.outcome,
-      sourceStatus: row.quote!.status, value: row.quote!.subtotal, agedOpen: row.agedOpen,
-      ...(management ? { originalRep: label(row.original?.rep ?? ''), assignedRep: label(row.quote!.rep),
-        preparedBy: label(row.original?.preparedBy ?? '') } : {}),
-    })),
+    awards: awards.length, finance, recordedOrders: summarizeRecordedOrders(orderDocuments), agency, staff, contacts,
+    monthly: monthlyActivity({ cohort, assigned: cohort, awards, purchases, orderDocuments }, evidenceUnavailable),
+    quotes: cohort.sort((a, b) => compareDate(b.created, a.created) || a.base.localeCompare(b.base)).map(row => {
+      const award = row.transactions.find(order => order.isAward);
+      return {
+        base: row.base, number: row.quote!.number, agency: row.agency, created: row.created!, outcome: row.outcome,
+        docStatus: docStatuses[row.outcome], sourceStatus: row.quote!.status,
+        awardDocument: award ? { number: award.number, date: award.date, sourceStatus: award.sourceStatus } : null,
+        value: row.quote!.subtotal, agedOpen: row.agedOpen,
+        ...(management ? { originalRep: label(row.original?.rep ?? ''), assignedRep: label(row.quote!.rep),
+          preparedBy: label(row.original?.preparedBy ?? '') } : {}),
+      };
+    }),
     bpas: opportunities.filter(row => row.transactions.length > 1 || row.transactions.some(order => (order.purchase ?? 1) > 1))
       .filter(row => row.transactions.some(order => inRange(order.date, periods.purchases)))
       .map(row => ({ base: row.base, agency: row.agency, ...summarizePurchases(row.transactions),
@@ -256,12 +287,12 @@ export function buildAviateReport(rows: ReportDocument[], periods: ReportPeriods
 
 type CohortSummary = ReturnType<typeof summarizeCohort>;
 type FinanceSummary = ReturnType<typeof summarizePurchases>;
-type Activity = { cohort: Opportunity[]; assigned: Opportunity[]; awards: Transaction[]; purchases: Transaction[] };
+type Activity = { cohort: Opportunity[]; assigned: Opportunity[]; awards: Transaction[]; purchases: Transaction[]; orderDocuments: ReportDocument[] };
 
 function activityFor(groups: Map<string, Activity>, key: string) {
   let activity = groups.get(key);
   if (!activity) {
-    activity = { cohort: [], assigned: [], awards: [], purchases: [] };
+    activity = { cohort: [], assigned: [], awards: [], purchases: [], orderDocuments: [] };
     groups.set(key, activity);
   }
   return activity;
@@ -291,7 +322,7 @@ function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
     }
   }
   const eligible = counts.awarded + counts.dead + counts.expired + counts.open + counts.approved;
-  return { total: rows.length, counts, eligible, quotedValue, missingQuoteValues, agedOpen,
+  return { total: rows.length, counts, eligible, losses: counts.dead + counts.expired, quotedValue, missingQuoteValues, agedOpen,
     winRate: !evidenceUnavailable && eligible ? counts.awarded / eligible : null };
 }
 
@@ -321,16 +352,40 @@ function summarizePurchases(rows: Transaction[]) {
     averageMargin: marginCount ? ratioTotal / marginCount : null };
 }
 
+function summarizeOrderDocuments(rows: ReportDocument[]) {
+  let orderDocumentSubtotal = 0;
+  let missingOrderDocumentSubtotals = 0;
+  for (const row of rows) {
+    if (row.subtotal === null) missingOrderDocumentSubtotals++;
+    else orderDocumentSubtotal += row.subtotal;
+  }
+  return { orderDocumentCount: rows.length, orderDocumentSubtotal, missingOrderDocumentSubtotals };
+}
+
+function summarizeRecordedOrders(rows: ReportDocument[]) {
+  const statuses = new Map<string, ReportDocument[]>();
+  for (const row of rows) {
+    const status = statusOf(row) || 'Unspecified';
+    const group = statuses.get(status);
+    if (group) group.push(row);
+    else statuses.set(status, [row]);
+  }
+  return { ...summarizeOrderDocuments(rows), byStatus: [...statuses.entries()]
+    .map(([status, group]) => ({ status, ...summarizeOrderDocuments(group) }))
+    .sort((a, b) => b.orderDocumentCount - a.orderDocumentCount || a.status.localeCompare(b.status)) };
+}
+
 function monthlyActivity(activity: Activity, evidenceUnavailable: boolean) {
   const months = new Map<string, Activity>();
   for (const row of activity.cohort) activityFor(months, row.created!.slice(0, 7)).cohort.push(row);
   for (const row of activity.assigned) activityFor(months, row.created!.slice(0, 7)).assigned.push(row);
   for (const row of activity.awards) activityFor(months, row.date!.slice(0, 7)).awards.push(row);
   for (const row of activity.purchases) activityFor(months, row.date!.slice(0, 7)).purchases.push(row);
+  for (const row of activity.orderDocuments) activityFor(months, row.date!.slice(0, 7)).orderDocuments.push(row);
   return [...months.keys()].sort().map(month => {
     const group = months.get(month)!;
     return { month, ...summarizeCohort(group.cohort, evidenceUnavailable), ...summarizeWorkload(group.assigned),
-      awards: group.awards.length, ...summarizePurchases(group.purchases) };
+      awards: group.awards.length, ...summarizePurchases(group.purchases), ...summarizeOrderDocuments(group.orderDocuments) };
   });
 }
 
@@ -352,7 +407,7 @@ function breakdown(all: Opportunity[], cohort: Opportunity[], awards: Transactio
   })).sort((a, b) => b.total - a.total || b.orderValue - a.orderValue || a.name.localeCompare(b.name));
 }
 
-function staffBreakdown(all: Opportunity[], cohort: Opportunity[], awards: Transaction[], purchases: Transaction[], evidenceUnavailable: boolean) {
+function staffBreakdown(all: Opportunity[], { cohort, awards, purchases, orderDocuments }: Activity, evidenceUnavailable: boolean) {
   const owner = new Map(all.map(row => [row.base, label(row.original?.rep ?? '')]));
   const reps = new Map<string, Activity>();
   for (const row of cohort) {
@@ -361,6 +416,7 @@ function staffBreakdown(all: Opportunity[], cohort: Opportunity[], awards: Trans
   }
   for (const row of awards) activityFor(reps, owner.get(row.base)!).awards.push(row);
   for (const row of purchases) activityFor(reps, row.rep).purchases.push(row);
+  for (const row of orderDocuments) activityFor(reps, label(row.rep)).orderDocuments.push(row);
   return {
     specialists: [...reps.keys()].sort().map(name => {
       const activity = reps.get(name)!;
@@ -375,6 +431,7 @@ function staffBreakdown(all: Opportunity[], cohort: Opportunity[], awards: Trans
       }
       return { name, ...summarizeCohort(activity.cohort, evidenceUnavailable), ...summarizeWorkload(activity.assigned),
         awards: activity.awards.length, ...summarizePurchases(activity.purchases), ownOrderValue, otherOrderValue, unknownOwnerValue,
+        ...summarizeOrderDocuments(activity.orderDocuments),
         monthly: monthlyActivity(activity, evidenceUnavailable) };
     }),
     intake: [...new Set(cohort.map(row => label(row.original?.preparedBy ?? '')))].sort().map(name => ({

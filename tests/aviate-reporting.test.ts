@@ -4,6 +4,7 @@ import { buildAviateReport, parseFileNumber, type ReportDocument, type ReportPer
 
 const window = { from: '2026-01-01', to: '2026-12-31' };
 const periods: ReportPeriods = { cohort: window, awards: window, purchases: window, asOf: '2026-12-31' };
+
 function document(number: string, fields: Partial<ReportDocument> = {}): ReportDocument {
   return { id: number, number, type: 'QUOTE', status: 'Blue', date: '2026-07-01', created: '2026-07-01', expires: null,
     modified: null, superseded: false, revisionMaster: '', rep: 'Original rep', preparedBy: 'Intake owner', agency: 'Agency',
@@ -25,16 +26,23 @@ test('one first award and multiple pretax purchases use separate periods and sta
     document('Q26182-04', { superseded: true }),
     document('Q26182-04-R2', { date: '2026-07-10', rep: 'Revision rep', subtotal: 1_200_000, status: 'Dead' }),
     document('Q26182-04B', { status: 'Purple' }),
-    document('8116-Q26182-04', { type: 'ORDER', status: 'Order', date: '2026-08-01', rep: 'Original rep' }),
+    document('8116-Q26182-04', { type: 'ORDER', status: 'Billed', date: '2026-08-01', rep: 'Original rep' }),
     document('8116-Q26182-04', { id: 'invoice', type: 'INVOICE', status: 'Order', date: '2026-08-01' }),
-    document('8117-Q26182-04-P2', { type: 'ORDER', status: 'Order', date: '2026-09-01', rep: 'Follow-on rep', subtotal: 500_000, profit: 50_000 }),
+    document('8117-Q26182-04-P2', { type: 'ORDER', status: 'Orange', date: '2026-09-01', rep: 'Follow-on rep', subtotal: 500_000, profit: 50_000 }),
     document('8118-Q26182-04-P3', { type: 'ORDER', status: 'Cancelled', date: '2026-10-01' }),
   ];
   const report = buildAviateReport(rows, periods, true, null);
   assert.equal(report.cohort.total, 2);
   assert.equal(report.cohort.counts.awarded, 1);
+  assert.equal(report.diagnostics.exactOrderStatuses, 0);
+  assert.equal(report.diagnostics.inferredOrderDocuments, 2);
+  assert.equal(report.evidenceUnavailable, false);
   assert.equal(report.cohort.counts.sourcesSought, 1);
   assert.equal(report.quotes.find(quote => quote.base === 'Q26182-04')?.value, 1_200_000);
+  const awardedQuote = report.quotes.find(quote => quote.base === 'Q26182-04');
+  assert.equal(awardedQuote?.docStatus, 'Order');
+  assert.equal(awardedQuote?.sourceStatus, 'Dead');
+  assert.deepEqual(awardedQuote?.awardDocument, { number: '8116-Q26182-04', date: '2026-08-01', sourceStatus: 'Billed' });
   assert.equal(report.awards, 1);
   assert.equal(report.finance.purchases, 2);
   assert.equal(report.finance.orderValue, 1_500_000);
@@ -71,14 +79,17 @@ test('one first award and multiple pretax purchases use separate periods and sta
 test('loss boundary, uncertain order evidence and a lone follow-on purchase remain distinct', () => {
   const quote = document('Q26001-01', { date: '2026-01-01', created: '2026-01-01', expires: '2026-01-31', status: 'Yellow' });
   assert.equal(buildAviateReport([quote], { ...periods, asOf: '2026-03-31' }, false, null).quotes[0].outcome, 'open');
-  assert.equal(buildAviateReport([quote], { ...periods, asOf: '2026-04-01' }, false, null).quotes[0].outcome, 'expired');
-  const legacyOrder = document('8116-Q26001-01', { type: 'ORDER', status: 'Billed', date: '2026-04-01' });
-  const legacy = buildAviateReport([quote, legacyOrder], periods, false, null);
-  assert.equal(legacy.cohort.counts.review, 1);
-  assert.equal(legacy.cohort.winRate, null);
-  assert.equal(legacy.evidenceUnavailable, true);
+  const expired = buildAviateReport([quote], { ...periods, asOf: '2026-04-01' }, false, null);
+  assert.equal(expired.quotes[0].outcome, 'expired');
+  assert.equal(expired.quotes[0].docStatus, 'Timed-out loss');
+  assert.equal(expired.cohort.losses, 1);
+  const pendingOrder = document('8116-Q26001-01', { type: 'ORDER', status: 'Quoted', date: '2026-04-01' });
+  const pending = buildAviateReport([quote, pendingOrder], periods, false, null);
+  assert.equal(pending.cohort.counts.review, 1);
+  assert.equal(pending.cohort.winRate, null);
+  assert.equal(pending.diagnostics.orderDocumentsAwaitingReview, 1);
   const purchase = document('8117-Q26001-01-P2', { type: 'ORDER', status: 'Order', date: '2026-04-02' });
-  const followOn = buildAviateReport([quote, legacyOrder, purchase], periods, false, null);
+  const followOn = buildAviateReport([quote, pendingOrder, purchase], periods, false, null);
   assert.equal(followOn.awards, 0);
   assert.equal(followOn.finance.orderValue, 1_000_000);
   assert.equal(followOn.diagnostics.followOnWithoutAward, 1);
@@ -96,4 +107,48 @@ test('a reassigned, source-open quote stays in the current rep aging queue after
   assert.equal(assignee?.assignedAgedOpen, 1);
   assert.equal(assignee?.monthly[0].month, '2026-01');
   assert.equal(assignee?.monthly[0].assignedAgedOpen, 1);
+});
+
+test('pending order documents remain in recorded activity without qualifying awards', () => {
+  const base = 'Q26182-04';
+  const report = buildAviateReport([
+    document(base),
+    document('8116-' + base, { type: 'ORDER', status: 'Quoted', date: '2026-08-01', rep: 'Order rep', subtotal: 725_000 }),
+    document('8117-' + base + '-P2', { type: 'ORDER', status: 'Submittal', date: '2026-08-02', rep: 'Order rep', subtotal: null }),
+    document('8118-' + base + '-P3', { type: 'ORDER', status: 'Cancelled', date: '2026-08-03' }),
+    document('8116-' + base, { id: 'invoice', type: 'INVOICE', status: 'Billed', date: '2026-08-01' }),
+    document('8119-' + base + '-P4', { type: 'ORDER', status: 'Billed', date: '2027-02-26' }),
+  ], periods, true, null);
+  assert.equal(report.awards, 0);
+  assert.equal(report.finance.purchases, 0);
+  assert.equal(report.cohort.winRate, null);
+  assert.equal(report.recordedOrders.orderDocumentCount, 2);
+  assert.equal(report.recordedOrders.orderDocumentSubtotal, 725_000);
+  assert.equal(report.recordedOrders.missingOrderDocumentSubtotals, 1);
+  assert.deepEqual(report.recordedOrders.byStatus.map(row => row.status), ['QUOTED', 'SUBMITTAL']);
+  assert.equal(report.coverage, '2026-08-03');
+  const rep = report.staff?.specialists.find(row => row.name === 'Order rep');
+  assert.equal(rep?.orderDocumentCount, 2);
+  assert.equal(rep?.monthly[0].orderDocumentSubtotal, 725_000);
+  assert.equal(rep?.monthly[0].awards, 0);
+});
+
+test('an invoice number and a raw Order label do not substitute for an order document', () => {
+  const report = buildAviateReport([
+    document('Q26182-04', { status: 'Order' }),
+    document('8116-Q26182-04', { type: 'INVOICE', status: 'Order', date: '2026-08-01' }),
+  ], periods, true, null);
+  assert.equal(report.awards, 0);
+  assert.equal(report.finance.purchases, 0);
+  assert.equal(report.quotes[0].docStatus, 'Needs review');
+  assert.equal(report.quotes[0].awardDocument, null);
+});
+
+test('an existing quote with a later document date stays in its creation cohort and a known dead level is classified', () => {
+  const report = buildAviateReport([
+    document('Q26182-04', { date: '2027-01-01', status: 'DEAD L3' }),
+  ], periods, false, null);
+  assert.equal(report.cohort.total, 1);
+  assert.equal(report.cohort.counts.dead, 1);
+  assert.equal(report.coverage, '2026-07-01');
 });
