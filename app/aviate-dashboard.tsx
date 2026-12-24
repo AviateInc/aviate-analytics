@@ -16,6 +16,8 @@ import {
     Wallet,
 } from "lucide-react";
 import type { AviateReport, DateRange, Outcome, ReportPeriods } from "../server/aviate-reporting";
+import { downloadCsv } from "./csv";
+import { quoteRegisterCsv, sourceExceptionsCsv } from "./dashboard-csv";
 import SpecialistPerformance from "./specialist-performance";
 import ThemeToggle from "./theme-toggle";
 
@@ -121,6 +123,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
+    const [exceptionSearch, setExceptionSearch] = useState("");
     const [outcome, setOutcome] = useState<Outcome | "all">("all");
     const [limit, setLimit] = useState(100);
 
@@ -143,6 +146,14 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     );
 
     const unavailable = report.evidenceUnavailable;
+    const exceptionQuery = exceptionSearch.trim().toLowerCase();
+    const matchingExceptions = exceptionQuery
+        ? report.exceptions.filter((row) =>
+              [row.source, row.number, row.status, row.reason].some((value) =>
+                  value.toLowerCase().includes(exceptionQuery),
+              ),
+          )
+        : report.exceptions;
     const orderMoney = (value: number) => currency(unavailable ? null : value);
     const orderCount = (value: number) => count(unavailable ? null : value);
     const awardRevenue = report.finance.missingValues
@@ -239,46 +250,8 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     }
 
     function exportQuotes() {
-        const escape = (value: string | number | null) => {
-            const safe =
-                typeof value === "string" && /^(\s*[=+@-]|[\t\r\n])/.test(value)
-                    ? "'" + value
-                    : String(value ?? "");
-            return '"' + safe.replaceAll('"', '""') + '"';
-        };
-
-        const csv = [
-            "file,document,agency,creation_date,outcome,source_status,quote_subtotal_cents,reporting_doc_status,award_document,award_date,award_source_status,tracker_status,award_date_source",
-            ...filtered.map((row) =>
-                [
-                    row.base,
-                    row.number,
-                    row.agency,
-                    row.created,
-                    labels[row.outcome],
-                    row.sourceStatus,
-                    row.value,
-                    row.docStatus,
-                    row.awardDocument?.number ?? null,
-                    row.awardDocument?.date ?? null,
-                    row.awardDocument?.sourceStatus ?? null,
-                    row.trackerStatus,
-                    row.awardDocument?.dateSource ??
-                        (row.awardDocument ? "QuoteWerks document date" : null),
-                ]
-                    .map(escape)
-                    .join(","),
-            ),
-        ].join("\r\n");
-
-        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        const link = document.createElement("a");
-
-        link.href = url;
-        link.download = "aviate-quotewerks-quotes.csv";
-        link.click();
-
-        URL.revokeObjectURL(url);
+        const file = quoteRegisterCsv(filtered, labels, report.periods);
+        downloadCsv(file.filename, file.header, file.rows);
     }
 
     return (
@@ -450,10 +423,18 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         label: "Creation-cohort win rate",
                                         value: percent(report.cohort.winRate),
                                         detail:
+                                            count(report.cohort.eligible) +
+                                            " eligible quotes, including open and submitted",
+                                        icon: BarChart3,
+                                    },
+                                    {
+                                        label: "Decided quote win rate",
+                                        value: percent(report.cohort.decidedWinRate),
+                                        detail:
                                             orderCount(report.cohort.counts.awarded) +
-                                            " wins and " +
-                                            count(report.cohort.losses) +
-                                            " losses",
+                                            " wins across " +
+                                            count(report.cohort.decided) +
+                                            " decided quotes",
                                         icon: BarChart3,
                                     },
                                     {
@@ -637,6 +618,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         DocStatus uses linked orders and quote lifecycle rules.
                                     </p>
                                 </div>
+
                                 <button className="secondary" onClick={exportQuotes}>
                                     <ArrowDownToLine size={16} />
                                     Export CSV
@@ -921,6 +903,14 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                       report.diagnostics.trackerConfirmedOrders,
                                                   ],
                                                   [
+                                                      "Short invoice prefixes reconciled",
+                                                      report.diagnostics.trackerLegacyInvoices,
+                                                  ],
+                                                  [
+                                                      "Missing purchase numbers recovered",
+                                                      report.diagnostics.trackerRecoveredPurchases,
+                                                  ],
+                                                  [
                                                       "QuoteWerks order records canceled in Tracker",
                                                       report.diagnostics.trackerCancelledOrders,
                                                   ],
@@ -1000,22 +990,76 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             </dl>
                             {report.exceptions.length > 0 && (
                                 <details>
-                                    <summary>Review examples (up to 25 per issue)</summary>
+                                    <summary>
+                                        {report.staff ? "Review register" : "Review examples"}
+                                    </summary>
+                                    <div className="table-filters">
+                                        <input
+                                            aria-label="Search source exceptions"
+                                            placeholder="Search file, source, status or issue"
+                                            value={exceptionSearch}
+                                            onChange={(event) =>
+                                                setExceptionSearch(event.target.value)
+                                            }
+                                        />
+                                        {report.staff ? (
+                                            <button
+                                                className="secondary"
+                                                disabled={!matchingExceptions.length}
+                                                onClick={() => {
+                                                    const file = sourceExceptionsCsv(
+                                                        matchingExceptions,
+                                                        report.periods.asOf,
+                                                    );
+                                                    downloadCsv(
+                                                        file.filename,
+                                                        file.header,
+                                                        file.rows,
+                                                    );
+                                                }}
+                                            >
+                                                <ArrowDownToLine size={16} /> Export matching CSV
+                                            </button>
+                                        ) : (
+                                            <button
+                                                className="secondary"
+                                                onClick={() => setView("Management")}
+                                            >
+                                                Unlock full register
+                                            </button>
+                                        )}
+                                    </div>
+                                    <p>
+                                        Showing {count(Math.min(matchingExceptions.length, 100))} of{" "}
+                                        {count(matchingExceptions.length)} matching records.
+                                    </p>
                                     <div className="table-scroll">
                                         <table>
                                             <thead>
                                                 <tr>
+                                                    <th>Source</th>
                                                     <th>Document ID</th>
                                                     <th>Document number</th>
+                                                    <th>Source date</th>
                                                     <th>Source status</th>
                                                     <th>Issue</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                {report.exceptions.map((row) => (
-                                                    <tr key={row.id + row.reason}>
+                                                {matchingExceptions.slice(0, 100).map((row) => (
+                                                    <tr
+                                                        key={
+                                                            row.source +
+                                                            ":" +
+                                                            row.id +
+                                                            ":" +
+                                                            row.reason
+                                                        }
+                                                    >
+                                                        <td>{row.source}</td>
                                                         <td>{row.id}</td>
                                                         <td>{row.number || "—"}</td>
+                                                        <td>{row.date || "—"}</td>
                                                         <td>{row.status || "—"}</td>
                                                         <td>{row.reason}</td>
                                                     </tr>

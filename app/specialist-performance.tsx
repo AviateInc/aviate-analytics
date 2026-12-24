@@ -1,7 +1,14 @@
+import { ArrowDownToLine } from "lucide-react";
 import { useState } from "react";
-import type { AviateReport, DateRange } from "../server/aviate-reporting";
-
-type Specialist = NonNullable<AviateReport["staff"]>["specialists"][number];
+import type { AviateReport } from "../server/aviate-reporting";
+import { downloadCsv } from "./csv";
+import {
+    monthInPeriod,
+    specialistPerformanceCsv,
+    specialistQuoteCsv,
+    specialistQuotes,
+    type Specialist,
+} from "./specialist-csv";
 type Props = {
     specialists: Specialist[];
     quotes: AviateReport["quotes"];
@@ -17,8 +24,6 @@ const monthName = new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
 });
 const percent = (value: number | null) => (value === null ? "—" : (value * 100).toFixed(1) + "%");
-const within = (month: string, period: DateRange) =>
-    month >= period.from.slice(0, 7) && month <= period.to.slice(0, 7);
 
 export default function SpecialistPerformance({
     specialists,
@@ -33,9 +38,7 @@ export default function SpecialistPerformance({
     const money = (value: number) => dollars.format(value / 100);
     const orderNumber = (value: number) => (evidenceUnavailable ? "—" : number(value));
     const orderMoney = (value: number) => (evidenceUnavailable ? "—" : money(value));
-    const visibleQuotes = selected
-        ? quotes.filter((quote) => quote.originalRep === name || quote.assignedRep === name)
-        : [];
+    const visibleQuotes = selected ? specialistQuotes(quotes, selected.name) : [];
 
     function select(value: string) {
         setName(value);
@@ -71,6 +74,23 @@ export default function SpecialistPerformance({
                             ))}
                         </select>
                     </label>
+                    {selected && (
+                        <button
+                            type="button"
+                            className="secondary specialist-summary-export"
+                            onClick={() => {
+                                const file = specialistPerformanceCsv(
+                                    selected,
+                                    periods,
+                                    evidenceUnavailable,
+                                    "summary",
+                                );
+                                downloadCsv(file.filename, file.header, file.rows);
+                            }}
+                        >
+                            <ArrowDownToLine size={16} /> Export summary CSV
+                        </button>
+                    )}
                 </div>
 
                 {!selected && (
@@ -128,7 +148,7 @@ export default function SpecialistPerformance({
                                 ))}
                             </tbody>
                         </table>
-                        
+
                         {!specialists.length && (
                             <p className="no-results">
                                 No specialist activity in the selected periods.
@@ -222,6 +242,20 @@ export default function SpecialistPerformance({
                                     creation month. Awards and purchases use their own periods.
                                 </p>
                             </div>
+                            <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => {
+                                    const file = specialistPerformanceCsv(
+                                        selected,
+                                        periods,
+                                        evidenceUnavailable,
+                                    );
+                                    downloadCsv(file.filename, file.header, file.rows);
+                                }}
+                            >
+                                <ArrowDownToLine size={16} /> Export performance CSV
+                            </button>
                         </div>
 
                         <div className="table-scroll">
@@ -249,27 +283,54 @@ export default function SpecialistPerformance({
 
                                 <tbody>
                                     {selected.monthly.map((row) => {
-                                        const creation = within(row.month, periods.cohort);
-                                        const award = within(row.month, periods.awards);
-                                        const purchase = within(row.month, periods.purchases);
+                                        const creation = monthInPeriod(row.month, periods.cohort);
+                                        const award = monthInPeriod(row.month, periods.awards);
+                                        const purchase = monthInPeriod(
+                                            row.month,
+                                            periods.purchases,
+                                        );
                                         return (
                                             <tr key={row.month}>
-                                                <th scope="row">{monthName.format(new Date(row.month + "-01T00:00:00Z"))}</th>
+                                                <th scope="row">
+                                                    {monthName.format(
+                                                        new Date(row.month + "-01T00:00:00Z"),
+                                                    )}
+                                                </th>
                                                 <td>{creation ? number(row.total) : "—"}</td>
                                                 <td>{creation ? number(row.assigned) : "—"}</td>
                                                 <td>{creation ? number(row.assignedOpen) : "—"}</td>
-                                                <td>{creation ? number(row.assignedAgedOpen) : "—"}</td>
+                                                <td>
+                                                    {creation ? number(row.assignedAgedOpen) : "—"}
+                                                </td>
                                                 <td>{creation ? money(row.quotedValue) : "—"}</td>
-                                                <td>{purchase ? number(row.orderDocumentCount) : "—"}</td>
-                                                <td>{purchase ? money(row.orderDocumentSubtotal) : "—"}</td>
-                                                <td>{creation ? orderNumber(row.counts.awarded) : "—"}</td>
+                                                <td>
+                                                    {purchase
+                                                        ? number(row.orderDocumentCount)
+                                                        : "—"}
+                                                </td>
+                                                <td>
+                                                    {purchase
+                                                        ? money(row.orderDocumentSubtotal)
+                                                        : "—"}
+                                                </td>
+                                                <td>
+                                                    {creation
+                                                        ? orderNumber(row.counts.awarded)
+                                                        : "—"}
+                                                </td>
                                                 <td>{creation ? number(row.losses) : "—"}</td>
                                                 <td>{creation ? percent(row.winRate) : "—"}</td>
                                                 <td>{award ? orderNumber(row.awards) : "—"}</td>
-                                                <td>{purchase ? orderNumber(row.purchases) : "—"}</td>
-                                                <td>{purchase ? orderMoney(row.orderValue) : "—"}</td>
+                                                <td>
+                                                    {purchase ? orderNumber(row.purchases) : "—"}
+                                                </td>
+                                                <td>
+                                                    {purchase ? orderMoney(row.orderValue) : "—"}
+                                                </td>
                                                 <td>{purchase ? orderMoney(row.profit) : "—"}</td>
-                                                <td>{purchase ? percent(row.weightedMargin) : "—"}</td>
+                                                <td>
+                                                    {purchase ? percent(row.weightedMargin) : "—"}
+                                                </td>
                                             </tr>
                                         );
                                     })}
@@ -287,6 +348,21 @@ export default function SpecialistPerformance({
                                     currently assigned to {selected.name}.
                                 </p>
                             </div>
+                            <button
+                                type="button"
+                                className="secondary"
+                                disabled={!visibleQuotes.length}
+                                onClick={() => {
+                                    const file = specialistQuoteCsv(
+                                        selected.name,
+                                        visibleQuotes,
+                                        periods,
+                                    );
+                                    downloadCsv(file.filename, file.header, file.rows);
+                                }}
+                            >
+                                <ArrowDownToLine size={16} /> Export quote register CSV
+                            </button>
                         </div>
 
                         <div className="table-scroll">
@@ -316,7 +392,9 @@ export default function SpecialistPerformance({
                                             <td>{quote.awardDocument?.number || "—"}</td>
                                             <td>{quote.originalRep}</td>
                                             <td>{quote.assignedRep}</td>
-                                            <td>{quote.value === null ? "—" : money(quote.value)}</td>
+                                            <td>
+                                                {quote.value === null ? "—" : money(quote.value)}
+                                            </td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -330,7 +408,10 @@ export default function SpecialistPerformance({
                         </div>
 
                         {visibleQuotes.length > limit && (
-                            <button className="secondary show-quotes" onClick={() => setLimit((value) => value + 50)}>
+                            <button
+                                className="secondary show-quotes"
+                                onClick={() => setLimit((value) => value + 50)}
+                            >
                                 Show more quotes
                             </button>
                         )}

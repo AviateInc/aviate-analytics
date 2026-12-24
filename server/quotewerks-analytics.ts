@@ -80,7 +80,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         profit: cents(row.profit),
     }));
     const snapshot = trackerSnapshot?.rows[0];
-    const reconciled = snapshot ? reconcileTracker(stored, snapshot, asOf) : null;
+    const reconciled = snapshot ? reconcileTracker(stored, snapshot, asOf, management) : null;
     const rows = reconciled?.rows ?? stored;
 
     let latestCohort = "";
@@ -89,7 +89,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
 
     for (const row of rows) {
         const type = row.type.trim().toUpperCase();
-        const file = parseFileNumber(row.number);
+        const file = row.trackerFile ?? parseFileNumber(row.number);
         const date = orderDate(row) ?? "";
         const created = row.created ?? row.date ?? "";
 

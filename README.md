@@ -97,6 +97,10 @@ The script uses the current Windows user's Tracker links and opens the Access fi
 
 With a Tracker snapshot present, Analytics corroborates QuoteWerks order-type documents by normalized base file and purchase number, using the invoice to check the match. Repeating an invoice across known purchases or opportunities is permitted when Tracker supports each match. Tracker PO receipt dates set the reporting period. QuoteWerks supplies pretax amounts, profit, original ownership, Prepared By, and the transaction Sales Rep. Unmatched orders without a literal QuoteWerks Order status and conflicting matches stay in the source exceptions. A cancellation status or date excludes the affected purchase. P2 and later remain purchase activity. A Tracker quote marked Awarded without qualifying first-order evidence needs review. Dropped is separate from a timed-out loss and stays outside the win-rate denominator pending an agreed definition.
 
+Tracker can recover a short numeric invoice prefix when the zero-padded invoice, base file and purchase agree. An unsuffixed QuoteWerks order can inherit a purchase number when Tracker links the exact invoice to a single purchase on that same base file. A reused invoice within the file leaves an unsuffixed order unresolved. Under **Data quality**, management can search and export the complete exception register with the source, source date, status and reason.
+
+The overview compares the creation-cohort win rate (awards divided by awards, losses, open and submitted quotes) with the decided quote win rate (awards divided by awards plus explicit and timed-out losses). Both exclude Sources Sought, Dropped, Withdrawn and Needs Review. The creation-cohort rate remains the headline measure.
+
 ### Edge cases and source checks
 
 | Case | Reporting treatment |

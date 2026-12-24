@@ -32,6 +32,7 @@ export type ReportDocument = {
     profit: number | null;
     trackerQuote?: TrackerQuoteEvidence;
     trackerOrder?: TrackerOrderEvidence;
+    trackerFile?: FileNumber;
 };
 
 type FileNumber = {
@@ -150,7 +151,14 @@ type Opportunity = {
     transactions: Transaction[];
 };
 
-type SourceException = { id: string; number: string; status: string; reason: string };
+type SourceException = {
+    id: string;
+    number: string;
+    status: string;
+    reason: string;
+    source: "QuoteWerks" | "Tracker";
+    date: string | null;
+};
 
 const cancelled = new Set(["CANCELLED", "CANCELED", "VOID", "VOIDED"]);
 const withdrawn = new Set(["PASSED", "NO BID", "NO-BID"]);
@@ -400,6 +408,8 @@ type Diagnostics = {
     trackerConfirmedOrders: number;
     trackerCancelledOrders: number;
     trackerOrdersForReview: number;
+    trackerLegacyInvoices: number;
+    trackerRecoveredPurchases: number;
 };
 
 export function buildAviateReport(
@@ -427,6 +437,8 @@ export function buildAviateReport(
         trackerConfirmedOrders: 0,
         trackerCancelledOrders: 0,
         trackerOrdersForReview: 0,
+        trackerLegacyInvoices: 0,
+        trackerRecoveredPurchases: 0,
     };
 
     const groups = new Map<string, { quotes: Document[]; orders: Document[] }>();
@@ -438,8 +450,15 @@ export function buildAviateReport(
     function flag(row: ReportDocument, reason: string) {
         const records = issueGroups.get(reason) ?? [];
 
-        if (records.length < 25) {
-            records.push({ id: row.id, number: row.number, status: row.status, reason });
+        if (management || records.length < 25) {
+            records.push({
+                id: row.id,
+                number: row.number,
+                status: row.status,
+                reason,
+                source: "QuoteWerks",
+                date: row.date,
+            });
         }
 
         issueGroups.set(reason, records);
@@ -481,6 +500,12 @@ export function buildAviateReport(
 
         if (row.trackerOrder?.kind === "confirmed" && isEligibleOrderDocument(row)) {
             diagnostics.trackerConfirmedOrders++;
+            if (row.trackerOrder.match === "legacy invoice") {
+                diagnostics.trackerLegacyInvoices++;
+            }
+            if (row.trackerOrder.match === "purchase recovered from invoice") {
+                diagnostics.trackerRecoveredPurchases++;
+            }
         } else if (row.trackerOrder?.kind === "cancelled") {
             diagnostics.trackerCancelledOrders++;
             flag(row, row.trackerOrder.reason);
@@ -512,7 +537,7 @@ export function buildAviateReport(
             }
         }
 
-        const parsed = parseFileNumber(row.number);
+        const parsed = row.trackerFile ?? parseFileNumber(row.number);
         const master = parseFileNumber(row.revisionMaster);
 
         if (parsed && master && master.base !== parsed.base) {
@@ -802,16 +827,15 @@ function summarizeWorkload(assigned: Opportunity[]) {
 }
 
 function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
-    const counts = Object.fromEntries(outcomes.map((outcome) => [outcome, 0])) as Record<
-        Outcome,
-        number
-    >;
+    const counts = Object.fromEntries(outcomes.map((outcome) => [outcome, 0])) as Record<Outcome, number>;
+
     let quotedValue = 0;
     let agedOpen = 0;
     let missingQuoteValues = 0;
 
     for (const row of rows) {
         counts[row.outcome]++;
+
         if (row.agedOpen) {
             agedOpen++;
         }
@@ -825,17 +849,21 @@ function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
         }
     }
 
-    const eligible = counts.awarded + counts.dead + counts.expired + counts.open + counts.approved;
+    const losses = counts.dead + counts.expired;
+    const decided = counts.awarded + losses;
+    const eligible = decided + counts.open + counts.approved;
 
     return {
         total: rows.length,
         counts,
         eligible,
-        losses: counts.dead + counts.expired,
+        losses,
+        decided,
         quotedValue,
         missingQuoteValues,
         agedOpen,
         winRate: !evidenceUnavailable && eligible ? counts.awarded / eligible : null,
+        decidedWinRate: !evidenceUnavailable && decided ? counts.awarded / decided : null,
     };
 }
 
@@ -855,11 +883,13 @@ function summarizePurchases(rows: Transaction[]) {
         } else {
             orderValue += row.value;
         }
+
         if (row.profit === null) {
             missingProfit++;
         } else {
             profit += row.profit;
         }
+
         if (row.value !== null && row.value > 0 && row.profit !== null) {
             marginValue += row.value;
             marginProfit += row.profit;
@@ -867,6 +897,7 @@ function summarizePurchases(rows: Transaction[]) {
             marginCount++;
         }
     }
+    
     return {
         purchases: rows.length,
         orderValue,

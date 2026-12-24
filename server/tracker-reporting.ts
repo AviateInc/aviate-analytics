@@ -30,9 +30,25 @@ export type TrackerSnapshot = {
 export type TrackerQuoteEvidence = { status: string; outcome: Outcome | null };
 export type TrackerOrderEvidence =
     | { kind: "review" | "cancelled"; reason: string }
-    | { kind: "confirmed"; received: string; purchase: number; invoice: string | null };
+    | {
+          kind: "confirmed";
+          received: string;
+          purchase: number;
+          invoice: string | null;
+          match?: "legacy invoice" | "purchase recovered from invoice";
+      };
 
 const normalized = (value: string) => value.trim().toUpperCase();
+const invoiceNumber = (value: string) => {
+    const invoice = normalized(value);
+    return /^\d{1,4}$/.test(invoice) ? invoice.padStart(4, "0") : invoice;
+};
+
+function parseLegacyInvoice(input: string) {
+    const number = input.trim();
+    const prefix = /^(\d{1,3})(?=[\s-])/.exec(number)?.[1];
+    return prefix ? parseFileNumber(invoiceNumber(prefix) + number.slice(prefix.length)) : null;
+}
 const date = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= "1900-01-01";
 const cancelled = new Set(["CANCELED", "CANCELLED", "VOID", "VOIDED"]);
 const awarded = new Set(["AWARDED", "ORDERED", "BILLED", "PAID", "CLOSED"]);
@@ -82,7 +98,7 @@ function orderEvidence(rows: TrackerOrder[], purchase: number, asOf: string): Tr
                 (date(row.cancelled) && row.cancelled > asOf)),
     );
     const dates = new Set(receipts.map((row) => row.received));
-    const invoices = new Set(rows.map((row) => normalized(row.invoice)).filter(Boolean));
+    const invoices = new Set(rows.map((row) => invoiceNumber(row.invoice)).filter(Boolean));
     if (dates.size === 1 && invoices.size <= 1) {
         const receipt = receipts[0];
         return {
@@ -105,6 +121,7 @@ export function reconcileTracker(
     documents: ReportDocument[],
     snapshot: TrackerSnapshot,
     asOf: string,
+    management = false,
 ) {
     const quotes = new Map<string, { revision: number; evidence: TrackerQuoteEvidence }[]>();
     for (const row of snapshot.quotes) {
@@ -115,19 +132,30 @@ export function reconcileTracker(
     }
 
     const orders = new Map<string, TrackerOrder[]>();
+    const purchaseSlotsByInvoice = new Map<string, Set<number>>();
     for (const row of snapshot.orders) {
         const quote = parseFileNumber(row.quoteNumber);
         const order = parseFileNumber(row.number);
         if (quote && order?.base === quote.base) {
-            add(orders, `${order.base}:${order.purchase ?? 1}`, row);
+            const purchase = order.purchase ?? 1;
+            add(orders, `${order.base}:${purchase}`, row);
+            const invoice = invoiceNumber(row.invoice);
+            if (invoice) {
+                const key = `${order.base}:${invoice}`;
+                const slots = purchaseSlotsByInvoice.get(key) ?? new Set<number>();
+                slots.add(purchase);
+                purchaseSlotsByInvoice.set(key, slots);
+            }
         }
     }
 
     const matched = new Set<TrackerOrder>();
     const rows = documents.map((row): ReportDocument => {
-        const file =
+        const standard =
             parseFileNumber(row.number) ??
             (!row.number.trim() ? parseFileNumber(row.revisionMaster) : null);
+        const activeOrder = !row.superseded && normalized(row.type) === "ORDER";
+        const file = standard ?? (activeOrder ? parseLegacyInvoice(row.number) : null);
         if (!file) {
             return row;
         }
@@ -142,13 +170,31 @@ export function reconcileTracker(
                     : { status: "Conflicting Tracker statuses", outcome: "review" as const };
             return { ...row, trackerQuote };
         }
-        if (row.superseded || normalized(row.type) !== "ORDER") {
+        if (!activeOrder) {
             return row;
         }
 
-        const purchase = file.purchase ?? 1;
+        const matchingSlots = file.invoice
+            ? purchaseSlotsByInvoice.get(`${file.base}:${file.invoice}`)
+            : undefined;
+        if (!standard && !matchingSlots?.size) {
+            return row;
+        }
+        if (file.purchase === null && matchingSlots && matchingSlots.size > 1) {
+            return {
+                ...row,
+                trackerOrder: {
+                    kind: "review",
+                    reason: "QuoteWerks omits the purchase number and Tracker reuses this invoice on the file",
+                },
+            };
+        }
+        const [invoicePurchase] = matchingSlots ?? [];
+        const purchase = file.purchase ?? invoicePurchase ?? 1;
         const group = orders.get(`${file.base}:${purchase}`) ?? [];
-        const invoices = new Set(group.map((order) => normalized(order.invoice)).filter(Boolean));
+        const invoices = new Set(
+            group.map((order) => invoiceNumber(order.invoice)).filter(Boolean),
+        );
         if (invoices.size > 1) {
             return {
                 ...row,
@@ -159,9 +205,15 @@ export function reconcileTracker(
             };
         }
         const candidates = file.invoice
-            ? group.filter((order) => [file.invoice, ""].includes(normalized(order.invoice)))
+            ? group.filter((order) => {
+                  const invoice = invoiceNumber(order.invoice);
+                  return invoice === file.invoice || (!!standard && !invoice);
+              })
             : group;
         if (!candidates.length) {
+            if (!standard) {
+                return row;
+            }
             if (!group.length && normalized(row.status) === "ORDER") {
                 return row;
             }
@@ -178,7 +230,15 @@ export function reconcileTracker(
         for (const order of candidates) {
             matched.add(order);
         }
-        return { ...row, trackerOrder: orderEvidence(candidates, purchase, asOf) };
+        const evidence = orderEvidence(candidates, purchase, asOf);
+        if (evidence.kind === "confirmed") {
+            if (!standard) {
+                evidence.match = "legacy invoice";
+            } else if (file.purchase === null && purchase > 1) {
+                evidence.match = "purchase recovered from invoice";
+            }
+        }
+        return { ...row, trackerFile: standard ? undefined : file, trackerOrder: evidence };
     });
 
     const unmatched = snapshot.orders.filter(
@@ -192,10 +252,12 @@ export function reconcileTracker(
         tracker: {
             importedAt: snapshot.imported_at.toISOString(),
             unmatchedOrders: unmatched.length,
-            exceptions: unmatched.slice(0, 25).map((row) => ({
+            exceptions: (management ? unmatched : unmatched.slice(0, 25)).map((row) => ({
                 id: `${row.channel}:${row.id}`,
                 number: row.number || row.quoteNumber,
                 status: row.workflow || row.status,
+                source: "Tracker" as const,
+                date: row.received || null,
                 reason: "No corroborating QuoteWerks order for this Tracker record",
             })),
         },

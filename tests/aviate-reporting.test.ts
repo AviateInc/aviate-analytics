@@ -132,6 +132,66 @@ test("Tracker reconciles each BPA purchase independently when invoice numbers re
     );
 });
 
+test("Tracker recovers legacy invoices and unnumbered purchases only with corroborating records", () => {
+    const order = {
+        id: "1",
+        channel: "grainger",
+        quoteNumber: "G26182-04",
+        number: "G26182-04-P1",
+        invoice: "0034",
+        workflow: "Awarded",
+        status: "Active",
+        received: "2026-08-01",
+        cancelled: "",
+    };
+    const snapshot: TrackerSnapshot = {
+        imported_at: new Date("2026-12-23T12:00:00Z"),
+        quotes: [],
+        orders: [
+            order,
+            { ...order, id: "2", number: "G26182-04-P2", invoice: "6005" },
+            { ...order, id: "3", number: "G26182-04-P3", invoice: "6006" },
+            { ...order, id: "4", number: "G26182-04-P4", invoice: "6006" },
+        ],
+    };
+    const fields = { type: "ORDER", status: "Billed" };
+    const rows = [
+        document("G26182-04"),
+        document("Q26182-05", { status: "Open", expires: "2026-12-25" }),
+        document("Q26182-06", { status: "Dead" }),
+        document("034-G26182-04", fields),
+        document("6005-G26182-04", fields),
+        document("6006-G26182-04", fields),
+        document("035-G26182-04-P5", fields),
+        document("6005-G26182-04-P9", fields),
+    ];
+    const merged = reconcileTracker(rows, snapshot, periods.asOf, true);
+    const report = buildAviateReport(merged.rows, periods, true, null, merged.tracker);
+    assert.equal(report.awards, 1);
+    assert.deepEqual(
+        report.bpas[0]?.transactions.map((row) => row.purchase),
+        [1, 2],
+    );
+    assert.equal(report.diagnostics.trackerLegacyInvoices, 1);
+    assert.equal(report.diagnostics.trackerRecoveredPurchases, 1);
+    assert.equal(report.cohort.winRate, 1 / 3);
+    assert.equal(report.cohort.decidedWinRate, 1 / 2);
+    assert.ok(
+        report.exceptions.some(
+            (row) =>
+                row.number === "6006-G26182-04" && row.reason.includes("omits the purchase number"),
+        ),
+    );
+    assert.ok(
+        report.exceptions.some(
+            (row) => row.number === "035-G26182-04-P5" && row.reason === "Unsupported file number",
+        ),
+    );
+    assert.ok(
+        report.exceptions.some((row) => row.number === "G26182-04-P4" && row.source === "Tracker"),
+    );
+});
+
 test("file numbers preserve prefixes and variants across inconsistent revision and purchase suffixes", () => {
     assert.deepEqual(parseFileNumber("8116-q26182-04 - A R-10 -P24"), {
         base: "Q26182-04A",

@@ -19,6 +19,8 @@ import {
 import { statuses as allStatuses, type Analytics, type Status } from "../server/analytics";
 import type { AviateReport } from "../server/aviate-reporting";
 import AviateDashboard from "./aviate-dashboard";
+import { downloadCsv } from "./csv";
+import { basicQuotesCsv } from "./dashboard-csv";
 import ThemeToggle from "./theme-toggle";
 
 const currency = (c: number) =>
@@ -110,33 +112,8 @@ export default function Dashboard() {
         ...(data?.trend.map((m) => statuses.reduce((n, s) => n + m[s], 0)) ?? []),
     );
     function exportCsv() {
-        const fields = [
-            "quoteNo",
-            "customer",
-            "specialist",
-            "status",
-            "quoteDate",
-            "valueCents",
-            "profitCents",
-        ] as const;
-        const columns = live ? [...fields, "sourceStatus" as const] : fields;
-        const escape = (value: string | number) => {
-            const text =
-                typeof value === "string" && /^(\s*[=+@-]|[\t\r\n])/.test(value)
-                    ? `'${value}`
-                    : String(value);
-            return `"${text.replaceAll('"', '""')}"`;
-        };
-        const csv = [
-            columns.join(","),
-            ...quotes.map((q) => columns.map((f) => escape(q[f] ?? "")).join(",")),
-        ].join("\r\n");
-        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = live ? "aviate-quotewerks-quotes.csv" : "aviate-demo-quotes.csv";
-        a.click();
-        URL.revokeObjectURL(url);
+        const file = basicQuotesCsv(quotes, live);
+        downloadCsv(file.filename, file.header, file.rows);
     }
     if (data?.reporting) {
         return <AviateDashboard initial={data.reporting} />;
