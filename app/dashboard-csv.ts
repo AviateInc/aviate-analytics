@@ -17,7 +17,12 @@ export const quoteColumns: CsvColumn<Quote>[] = [
     ["Award Document", (quote) => quote.awardDocument?.number ?? null],
     ["Award Date", (quote) => quote.awardDocument?.date ?? null],
     ["Award Source Status", (quote) => quote.awardDocument?.sourceStatus ?? null],
-    ["Award Date Source", (quote) => quote.awardDocument?.dateSource ?? (quote.awardDocument ? "QuoteWerks document date" : null)],
+    [
+        "Award Date Source",
+        (quote) =>
+            quote.awardDocument?.dateSource ??
+            (quote.awardDocument ? "QuoteWerks document date" : null),
+    ],
 ];
 
 export function quotePeriodColumns(periods: Periods): CsvColumn<Quote>[] {
@@ -28,7 +33,11 @@ export function quotePeriodColumns(periods: Periods): CsvColumn<Quote>[] {
     ];
 }
 
-export function quoteRegisterCsv( quotes: Quote[], labels: Record<Outcome, string>, periods: Periods) {
+export function quoteRegisterCsv(
+    quotes: Quote[],
+    labels: Record<Outcome, string>,
+    periods: Periods,
+) {
     return {
         filename: "aviate-quotewerks-quotes.csv",
         ...csvTable(
@@ -53,6 +62,7 @@ export function sourceExceptionsCsv(exceptions: AviateReport["exceptions"], asOf
                 ["Source Date", (row) => row.date],
                 ["Source Status", (row) => row.status],
                 ["Issue", (row) => row.reason],
+                ["Possible QuoteWerks Order", (row) => row.relatedDocument ?? null],
                 ["Outcomes As Of", () => asOf],
             ],
             exceptions,
@@ -74,7 +84,7 @@ export function basicQuotesCsv(quotes: Opportunity[], live: boolean) {
     if (live) {
         columns.push(["QuoteWerks Status", (quote) => quote.sourceStatus ?? null]);
     }
-    
+
     return {
         filename: live ? "aviate-quotewerks-quotes.csv" : "aviate-demo-quotes.csv",
         ...csvTable(columns, quotes),

@@ -1,4 +1,9 @@
-import { parseFileNumber, type Outcome, type ReportDocument } from "./aviate-reporting";
+import {
+    isEligibleOrderDocument,
+    parseFileNumber,
+    type Outcome,
+    type ReportDocument,
+} from "./aviate-reporting";
 
 type TrackerQuote = {
     id: string;
@@ -19,6 +24,7 @@ type TrackerOrder = {
     workflow: string;
     received: string;
     cancelled: string;
+    subtotalCents?: number | null;
 };
 
 export type TrackerSnapshot = {
@@ -35,7 +41,10 @@ export type TrackerOrderEvidence =
           received: string;
           purchase: number;
           invoice: string | null;
-          match?: "legacy invoice" | "purchase recovered from invoice";
+          match?:
+              | "legacy invoice"
+              | "purchase recovered from invoice"
+              | "shared invoice receipt and subtotal";
       };
 
 const normalized = (value: string) => value.trim().toUpperCase();
@@ -52,6 +61,7 @@ function parseLegacyInvoice(input: string) {
 const date = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= "1900-01-01";
 const cancelled = new Set(["CANCELED", "CANCELLED", "VOID", "VOIDED"]);
 const awarded = new Set(["AWARDED", "ORDERED", "BILLED", "PAID", "CLOSED"]);
+const counterpartWindowMs = 14 * 86_400_000;
 const quoteOutcomes = new Map<string, Outcome>([
     ["INITIATED", "open"],
     ["PENDING", "open"],
@@ -117,6 +127,62 @@ function orderEvidence(rows: TrackerOrder[], purchase: number, asOf: string): Tr
     };
 }
 
+function sharedInvoicePurchase(
+    row: ReportDocument,
+    base: string,
+    invoice: string,
+    slots: Set<number>,
+    orders: Map<string, TrackerOrder[]>,
+) {
+    const documentDate = row.date;
+    const subtotal = row.subtotal;
+    if (!documentDate || !date(documentDate) || subtotal === null) {
+        return null;
+    }
+
+    const candidates = [...slots].flatMap((purchase) => {
+        const plausible = (orders.get(`${base}:${purchase}`) ?? []).filter(
+            (order) =>
+                invoiceNumber(order.invoice) === invoice &&
+                (!date(order.received) || order.received === documentDate) &&
+                (order.subtotalCents == null || order.subtotalCents === subtotal),
+        );
+        return plausible.length ? [{ purchase, plausible }] : [];
+    });
+    const [candidate] = candidates;
+    return candidates.length === 1 &&
+        candidate.plausible.some(
+            (order) => order.received === documentDate && order.subtotalCents === subtotal,
+        )
+        ? candidate.purchase
+        : null;
+}
+
+type QuoteWerksCounterpart = { number: string; base: string; date: string };
+
+function possibleCounterpart(row: TrackerOrder, quoteWerks: Map<string, QuoteWerksCounterpart[]>) {
+    const base = parseFileNumber(row.quoteNumber)?.base;
+    const invoice = invoiceNumber(row.invoice);
+    const receipt = row.received;
+    if (
+        !base ||
+        !invoice ||
+        row.subtotalCents == null ||
+        row.subtotalCents <= 0 ||
+        !date(receipt) ||
+        !awarded.has(normalized(row.workflow)) ||
+        cancelled.has(normalized(row.status))
+    ) {
+        return null;
+    }
+
+    const nearby = (quoteWerks.get(`${invoice}:${row.subtotalCents}`) ?? []).filter(
+        (order) => Math.abs(Date.parse(receipt) - Date.parse(order.date)) <= counterpartWindowMs,
+    );
+    const [candidate] = nearby;
+    return nearby.length === 1 && candidate.base !== base ? candidate.number : null;
+}
+
 export function reconcileTracker(
     documents: ReportDocument[],
     snapshot: TrackerSnapshot,
@@ -150,6 +216,7 @@ export function reconcileTracker(
     }
 
     const matched = new Set<TrackerOrder>();
+    const quoteWerksByInvoiceAndSubtotal = new Map<string, QuoteWerksCounterpart[]>();
     const rows = documents.map((row): ReportDocument => {
         const standard =
             parseFileNumber(row.number) ??
@@ -174,23 +241,46 @@ export function reconcileTracker(
             return row;
         }
 
+        if (
+            management &&
+            file.invoice &&
+            row.subtotal !== null &&
+            row.subtotal > 0 &&
+            row.date &&
+            date(row.date) &&
+            row.date <= asOf &&
+            isEligibleOrderDocument(row)
+        ) {
+            add(quoteWerksByInvoiceAndSubtotal, `${file.invoice}:${row.subtotal}`, {
+                number: row.number,
+                base: file.base,
+                date: row.date,
+            });
+        }
+
         const matchingSlots = file.invoice
             ? purchaseSlotsByInvoice.get(`${file.base}:${file.invoice}`)
             : undefined;
         if (!standard && !matchingSlots?.size) {
             return row;
         }
-        if (file.purchase === null && matchingSlots && matchingSlots.size > 1) {
-            return {
-                ...row,
-                trackerOrder: {
-                    kind: "review",
-                    reason: "QuoteWerks omits the purchase number and Tracker reuses this invoice on the file",
-                },
-            };
+        let purchase = file.purchase;
+        let matchedSharedInvoice = false;
+        if (purchase === null && file.invoice && matchingSlots && matchingSlots.size > 1) {
+            purchase = sharedInvoicePurchase(row, file.base, file.invoice, matchingSlots, orders);
+            if (purchase === null) {
+                return {
+                    ...row,
+                    trackerOrder: {
+                        kind: "review",
+                        reason: "QuoteWerks omits the purchase number and Tracker reuses this invoice on the file",
+                    },
+                };
+            }
+            matchedSharedInvoice = true;
         }
         const [invoicePurchase] = matchingSlots ?? [];
-        const purchase = file.purchase ?? invoicePurchase ?? 1;
+        purchase ??= invoicePurchase ?? 1;
         const group = orders.get(`${file.base}:${purchase}`) ?? [];
         const invoices = new Set(
             group.map((order) => invoiceNumber(order.invoice)).filter(Boolean),
@@ -232,7 +322,9 @@ export function reconcileTracker(
         }
         const evidence = orderEvidence(candidates, purchase, asOf);
         if (evidence.kind === "confirmed") {
-            if (!standard) {
+            if (matchedSharedInvoice) {
+                evidence.match = "shared invoice receipt and subtotal";
+            } else if (!standard) {
                 evidence.match = "legacy invoice";
             } else if (file.purchase === null && purchase > 1) {
                 evidence.match = "purchase recovered from invoice";
@@ -259,6 +351,9 @@ export function reconcileTracker(
                 source: "Tracker" as const,
                 date: row.received || null,
                 reason: "No corroborating QuoteWerks order for this Tracker record",
+                relatedDocument: management
+                    ? possibleCounterpart(row, quoteWerksByInvoiceAndSubtotal)
+                    : null,
             })),
         },
     };

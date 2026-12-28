@@ -15,6 +15,7 @@ const snapshot = z.object({
             workflow: z.string(),
             received: z.string(),
             cancelled: z.string(),
+            subtotalCents: z.number().int().nullable().optional(),
         }),
     ),
 });
@@ -58,8 +59,18 @@ try {
     console.log(
         `Tracker import complete. ${quotes.length} quotes and ${orders.length} orders staged.`,
     );
-} catch {
-    console.error("Could not validate or stage the Tracker snapshot.");
+} catch (error) {
+    if (error instanceof z.ZodError) {
+        const fields = error.issues
+            .slice(0, 5)
+            .map((issue) => issue.path.join("."))
+            .join(", ");
+        console.error(`Invalid Tracker snapshot fields: ${fields}.`);
+    } else if (error instanceof SyntaxError) {
+        console.error("Tracker snapshot input is incomplete or invalid JSON.");
+    } else {
+        console.error("Could not stage the Tracker snapshot.");
+    }
     process.exitCode = 1;
 } finally {
     await pool.end();

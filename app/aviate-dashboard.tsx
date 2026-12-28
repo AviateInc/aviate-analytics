@@ -163,11 +163,16 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
         },
     ].filter(({ status }) => status && status.state !== "current");
     const exceptionQuery = exceptionSearch.trim().toLowerCase();
+    const fullExceptionAccess = Boolean(credential && report.staff);
     const matchingExceptions = exceptionQuery
         ? report.exceptions.filter((row) =>
-              [row.source, row.number, row.status, row.reason].some((value) =>
-                  value.toLowerCase().includes(exceptionQuery),
-              ),
+              [
+                  row.source,
+                  row.number,
+                  row.status,
+                  row.reason,
+                  fullExceptionAccess ? (row.relatedDocument ?? "") : "",
+              ].some((value) => value.toLowerCase().includes(exceptionQuery)),
           )
         : report.exceptions;
     const orderMoney = (value: number) => currency(unavailable ? null : value);
@@ -959,6 +964,11 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                       report.diagnostics.trackerRecoveredPurchases,
                                                   ],
                                                   [
+                                                      "Shared invoices matched by receipt date and subtotal",
+                                                      report.diagnostics
+                                                          .trackerSharedInvoiceMatches,
+                                                  ],
+                                                  [
                                                       "QuoteWerks order records canceled in Tracker",
                                                       report.diagnostics.trackerCancelledOrders,
                                                   ],
@@ -1039,7 +1049,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             {report.exceptions.length > 0 && (
                                 <details>
                                     <summary>
-                                        {report.staff ? "Review register" : "Review examples"}
+                                        {fullExceptionAccess
+                                            ? "Review register"
+                                            : "Review examples"}
                                     </summary>
                                     <div className="table-filters">
                                         <input
@@ -1050,7 +1062,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                 setExceptionSearch(event.target.value)
                                             }
                                         />
-                                        {report.staff ? (
+                                        {fullExceptionAccess ? (
                                             <button
                                                 className="secondary"
                                                 disabled={!matchingExceptions.length}
@@ -1091,6 +1103,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                     <th>Source date</th>
                                                     <th>Source status</th>
                                                     <th>Issue</th>
+                                                    {fullExceptionAccess && (
+                                                        <th>Possible QuoteWerks order</th>
+                                                    )}
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -1110,6 +1125,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                         <td>{row.date || "—"}</td>
                                                         <td>{row.status || "—"}</td>
                                                         <td>{row.reason}</td>
+                                                        {fullExceptionAccess && (
+                                                            <td>{row.relatedDocument || "—"}</td>
+                                                        )}
                                                     </tr>
                                                 ))}
                                             </tbody>

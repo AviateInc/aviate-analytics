@@ -159,6 +159,7 @@ type SourceException = {
     reason: string;
     source: "QuoteWerks" | "Tracker";
     date: string | null;
+    relatedDocument?: string | null;
 };
 
 const cancelled = new Set(["CANCELLED", "CANCELED", "VOID", "VOIDED"]);
@@ -411,6 +412,7 @@ type Diagnostics = {
     trackerOrdersForReview: number;
     trackerLegacyInvoices: number;
     trackerRecoveredPurchases: number;
+    trackerSharedInvoiceMatches: number;
 };
 
 export function buildAviateReport(
@@ -441,6 +443,7 @@ export function buildAviateReport(
         trackerOrdersForReview: 0,
         trackerLegacyInvoices: 0,
         trackerRecoveredPurchases: 0,
+        trackerSharedInvoiceMatches: 0,
     };
 
     const groups = new Map<string, { quotes: Document[]; orders: Document[] }>();
@@ -508,6 +511,9 @@ export function buildAviateReport(
 
             if (row.trackerOrder.match === "purchase recovered from invoice") {
                 diagnostics.trackerRecoveredPurchases++;
+            }
+            if (row.trackerOrder.match === "shared invoice receipt and subtotal") {
+                diagnostics.trackerSharedInvoiceMatches++;
             }
         } else if (row.trackerOrder?.kind === "cancelled") {
             diagnostics.trackerCancelledOrders++;

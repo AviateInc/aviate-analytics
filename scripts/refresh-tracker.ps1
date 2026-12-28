@@ -42,8 +42,20 @@ function Read-TrackerTable($Database, [string]$Sql, [string]$Channel, [string[]]
         while (-not $records.EOF) {
             $row = @{ channel = $Channel }
             for ($index = 0; $index -lt $Keys.Length; $index++) {
+                $key = $Keys[$index]
                 $value = $records.Fields.Item($index).Value
-                $row[$Keys[$index]] = if ($value -is [datetime]) {
+                if ($key -eq 'subtotalCents') {
+                    $row[$key] = $null
+                    if ($null -ne $value -and $value -isnot [DBNull]) {
+                        $cents = [decimal]::Round(([decimal]$value * 100), 0, [MidpointRounding]::AwayFromZero)
+                        if ([Math]::Abs($cents) -le 9007199254740991) {
+                            $row[$key] = [long]$cents
+                        }
+                    }
+                    continue
+                }
+
+                $row[$key] = if ($value -is [datetime]) {
                     $value.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
                 } else {
                     [string]$value
@@ -91,8 +103,8 @@ try {
                 Read-TrackerTable $database $sql $channel.Name @('id', 'number', 'status', 'color', 'sourcesSought', 'received')
             })
             $orders = @(foreach ($channel in $channels) {
-                $sql = 'SELECT [ID], [QUOTENUM], [OrderNum], [InvNum], [fState], [' + $channel.OrderStatus + '], [DatePORec], [cancel_date] FROM [' + $channel.Orders + ']'
-                Read-TrackerTable $database $sql $channel.Name @('id', 'quoteNumber', 'number', 'invoice', 'workflow', 'status', 'received', 'cancelled')
+                $sql = 'SELECT [ID], [QUOTENUM], [OrderNum], [InvNum], [fState], [' + $channel.OrderStatus + '], [DatePORec], [cancel_date], [SubTotal] FROM [' + $channel.Orders + ']'
+                Read-TrackerTable $database $sql $channel.Name @('id', 'quoteNumber', 'number', 'invoice', 'workflow', 'status', 'received', 'cancelled', 'subtotalCents')
             })
         } finally {
             $database.Close()
