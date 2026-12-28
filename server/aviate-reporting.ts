@@ -148,7 +148,7 @@ type Opportunity = {
     agency: string;
     contact: string;
     outcome: Outcome;
-    agedOpen: boolean;
+    agedOpen: { since: string; days: number } | null;
     transactions: Transaction[];
 };
 
@@ -656,6 +656,7 @@ export function buildAviateReport(
             (current.trackerQuote?.outcome
                 ? current.trackerQuote.outcome === "open"
                 : ["OPEN", "YELLOW"].includes(statusOf(current)));
+        const daysOpen = openDate ? daysBetween(openDate, periods.asOf) : 0;
 
         opportunities.push({
             base,
@@ -670,10 +671,9 @@ export function buildAviateReport(
                 "Unknown contact",
             outcome,
             agedOpen:
-                outcome !== "awarded" &&
-                !!sourceOpen &&
-                !!openDate &&
-                daysBetween(openDate, periods.asOf) > 30,
+                outcome !== "awarded" && sourceOpen && openDate && daysOpen > 30
+                    ? { since: openDate, days: daysOpen }
+                    : null,
             transactions,
         });
     }
@@ -744,6 +744,26 @@ export function buildAviateReport(
         awards: awards.length,
         finance,
         recordedOrders: summarizeRecordedOrders(orderDocuments),
+        agedOpenWorkload: opportunities
+            .flatMap(({ agedOpen, quote, base, agency, outcome }) =>
+                agedOpen && quote
+                    ? [
+                          {
+                              base,
+                              number: quote.number,
+                              agency,
+                              outcome,
+                              docStatus: docStatuses[outcome],
+                              sourceStatus: quote.status,
+                              trackerStatus: quote.trackerQuote?.status || null,
+                              value: quote.subtotal,
+                              ...agedOpen,
+                              ...(management ? { assignedRep: label(quote.rep) } : {}),
+                          },
+                      ]
+                    : [],
+            )
+            .sort((a, b) => b.days - a.days || a.base.localeCompare(b.base)),
         agency,
         staff,
         contacts,
@@ -773,7 +793,7 @@ export function buildAviateReport(
                           }
                         : null,
                     value: row.quote!.subtotal,
-                    agedOpen: row.agedOpen,
+                    agedOpen: Boolean(row.agedOpen),
                     ...(management
                         ? {
                               originalRep: label(row.original?.rep ?? ""),

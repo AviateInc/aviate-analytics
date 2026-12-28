@@ -24,6 +24,7 @@ import ThemeToggle from "./theme-toggle";
 const destinations = [
     { name: "Overview", icon: LayoutDashboard },
     { name: "Quotes", icon: ListFilter },
+    { name: "Open workload", icon: CalendarDays },
     { name: "Order activity", icon: Activity },
     { name: "Agencies", icon: Users },
     { name: "BPA purchases", icon: Wallet },
@@ -163,7 +164,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
         },
     ].filter(({ status }) => status && status.state !== "current");
     const exceptionQuery = exceptionSearch.trim().toLowerCase();
-    const fullExceptionAccess = Boolean(credential && report.staff);
+    const managementUnlocked = Boolean(credential && report.staff);
     const matchingExceptions = exceptionQuery
         ? report.exceptions.filter((row) =>
               [
@@ -171,7 +172,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                   row.number,
                   row.status,
                   row.reason,
-                  fullExceptionAccess ? (row.relatedDocument ?? "") : "",
+                  managementUnlocked ? (row.relatedDocument ?? "") : "",
               ].some((value) => value.toLowerCase().includes(exceptionQuery)),
           )
         : report.exceptions;
@@ -229,7 +230,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
 
     function apply(e: FormEvent) {
         e.preventDefault();
-        void load(periods);
+        void load(view === "Open workload" ? { ...report.periods, asOf: periods.asOf } : periods);
     }
 
     async function unlock(e: FormEvent) {
@@ -411,22 +412,23 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
 
                     {view !== "Data quality" && (
                         <form onSubmit={apply} className="report-periods">
-                            {(["cohort", "awards", "purchases"] as const).map((key, index) => (
-                                <DateFields
-                                    key={key}
-                                    label={
-                                        [
-                                            "Quote creation period",
-                                            "Award period",
-                                            "Purchase period",
-                                        ][index]
-                                    }
-                                    value={periods[key]}
-                                    update={(value) =>
-                                        setPeriods((current) => ({ ...current, [key]: value }))
-                                    }
-                                />
-                            ))}
+                            {view !== "Open workload" &&
+                                (["cohort", "awards", "purchases"] as const).map((key, index) => (
+                                    <DateFields
+                                        key={key}
+                                        label={
+                                            [
+                                                "Quote creation period",
+                                                "Award period",
+                                                "Purchase period",
+                                            ][index]
+                                        }
+                                        value={periods[key]}
+                                        update={(value) =>
+                                            setPeriods((current) => ({ ...current, [key]: value }))
+                                        }
+                                    />
+                                ))}
 
                             <label className="report-as-of">
                                 Outcomes as of
@@ -509,8 +511,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     },
                                     {
                                         label: "Open over 30 days",
-                                        value: count(report.cohort.agedOpen),
-                                        detail: "As of " + report.periods.asOf,
+                                        value: count(report.agedOpenWorkload.length),
+                                        detail:
+                                            "All creation periods · As of " + report.periods.asOf,
                                         icon: CalendarDays,
                                     },
                                 ].map(({ label, value, detail, icon: Icon }) => (
@@ -768,6 +771,14 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         </section>
                     )}
 
+                    {view === "Open workload" && (
+                        <OpenWorkload
+                            rows={report.agedOpenWorkload}
+                            asOf={report.periods.asOf}
+                            management={managementUnlocked}
+                        />
+                    )}
+
                     {view === "Agencies" && (
                         <BreakdownTable
                             title="Agency performance"
@@ -801,6 +812,13 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         <strong>{bpa.base}</strong> {bpa.agency} ·{" "}
                                         {count(bpa.purchases)} purchases ·{" "}
                                         {currency(bpa.orderValue)} · {currency(bpa.profit)} profit
+                                        {managementUnlocked && (
+                                            <>
+                                                {" "}
+                                                · Original Contract Specialist{" "}
+                                                {bpa.originalRep ?? "Unassigned"}
+                                            </>
+                                        )}
                                     </summary>
 
                                     <div className="table-scroll">
@@ -813,8 +831,8 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                     <th>Order value</th>
                                                     <th>Profit</th>
                                                     <th>First award</th>
-                                                    {credential && report.staff && (
-                                                        <th>Sales Rep</th>
+                                                    {managementUnlocked && (
+                                                        <th>Purchase Sales Rep</th>
                                                     )}
                                                 </tr>
                                             </thead>
@@ -839,7 +857,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                         <td>{currency(row.value)}</td>
                                                         <td>{currency(row.profit)}</td>
                                                         <td>{row.isAward ? "Yes" : "—"}</td>
-                                                        {credential && report.staff && (
+                                                        {managementUnlocked && (
                                                             <td>
                                                                 {"rep" in row
                                                                     ? String(row.rep)
@@ -1049,9 +1067,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             {report.exceptions.length > 0 && (
                                 <details>
                                     <summary>
-                                        {fullExceptionAccess
-                                            ? "Review register"
-                                            : "Review examples"}
+                                        {managementUnlocked ? "Review register" : "Review examples"}
                                     </summary>
                                     <div className="table-filters">
                                         <input
@@ -1062,7 +1078,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                 setExceptionSearch(event.target.value)
                                             }
                                         />
-                                        {fullExceptionAccess ? (
+                                        {managementUnlocked ? (
                                             <button
                                                 className="secondary"
                                                 disabled={!matchingExceptions.length}
@@ -1103,7 +1119,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                     <th>Source date</th>
                                                     <th>Source status</th>
                                                     <th>Issue</th>
-                                                    {fullExceptionAccess && (
+                                                    {managementUnlocked && (
                                                         <th>Possible QuoteWerks order</th>
                                                     )}
                                                 </tr>
@@ -1125,7 +1141,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                         <td>{row.date || "—"}</td>
                                                         <td>{row.status || "—"}</td>
                                                         <td>{row.reason}</td>
-                                                        {fullExceptionAccess && (
+                                                        {managementUnlocked && (
                                                             <td>{row.relatedDocument || "—"}</td>
                                                         )}
                                                     </tr>
@@ -1141,6 +1157,125 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                 </main>
             </div>
         </div>
+    );
+}
+
+function OpenWorkload({
+    rows,
+    asOf,
+    management,
+}: {
+    rows: AviateReport["agedOpenWorkload"];
+    asOf: string;
+    management: boolean;
+}) {
+    const [search, setSearch] = useState("");
+    const [rep, setRep] = useState("");
+    const [limit, setLimit] = useState(100);
+    const query = search.trim().toLowerCase();
+    const reps = [
+        ...new Set(rows.flatMap((row) => (row.assignedRep ? [row.assignedRep] : []))),
+    ].sort((a, b) => a.localeCompare(b));
+    const matching = rows.filter(
+        (row) =>
+            (!management || !rep || row.assignedRep === rep) &&
+            [
+                row.base,
+                row.number,
+                row.agency,
+                row.docStatus,
+                row.sourceStatus,
+                row.trackerStatus ?? "",
+            ].some((value) => value.toLowerCase().includes(query)),
+    );
+
+    return (
+        <section className="card table-card">
+            <div className="card-heading">
+                <div>
+                    <h2>Files open over 30 days</h2>
+                    <p>
+                        {count(rows.length)} files across all creation periods as of {asOf}. Days
+                        open are measured from the original creation date.
+                    </p>
+                </div>
+            </div>
+            <div className="table-filters">
+                <input
+                    aria-label="Search open workload"
+                    placeholder="Search file, agency or status"
+                    value={search}
+                    onChange={(event) => {
+                        setSearch(event.target.value);
+                        setLimit(100);
+                    }}
+                />
+                {management && (
+                    <select
+                        aria-label="Current Sales Rep"
+                        value={rep}
+                        onChange={(event) => {
+                            setRep(event.target.value);
+                            setLimit(100);
+                        }}
+                    >
+                        <option value="">All current Sales Reps</option>
+                        {reps.map((name) => (
+                            <option key={name}>{name}</option>
+                        ))}
+                    </select>
+                )}
+            </div>
+            <div className="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Base file</th>
+                            <th>Latest quote</th>
+                            <th>Agency</th>
+                            <th>Created</th>
+                            <th>Days open</th>
+                            <th>QuoteWerks status</th>
+                            <th>Tracker status</th>
+                            <th>Aviate DocStatus</th>
+                            {management && <th>Current Sales Rep</th>}
+                            <th>Pretax quote value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {matching.slice(0, limit).map((row) => (
+                            <tr key={row.base}>
+                                <th scope="row">{row.base}</th>
+                                <td>{row.number}</td>
+                                <td>{row.agency}</td>
+                                <td>{row.since}</td>
+                                <td>{count(row.days)}</td>
+                                <td>{row.sourceStatus || "—"}</td>
+                                <td>{row.trackerStatus || "—"}</td>
+                                <td>
+                                    <span className={"status " + classes[row.outcome]}>
+                                        {row.docStatus}
+                                    </span>
+                                </td>
+                                {management && <td>{row.assignedRep ?? "—"}</td>}
+                                <td>{currency(row.value)}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+                {!matching.length && (
+                    <p className="no-results">No matching open files over 30 days.</p>
+                )}
+            </div>
+            {matching.length > limit && (
+                <button
+                    className="secondary show-quotes"
+                    onClick={() => setLimit((value) => value + 100)}
+                >
+                    Show more files
+                </button>
+            )}
+        </section>
     );
 }
 

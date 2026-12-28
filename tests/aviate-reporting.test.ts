@@ -105,6 +105,23 @@ test("Tracker reconciles each BPA purchase independently when invoice numbers re
     const merged = reconcileTracker(rows, snapshot, periods.asOf);
     const report = buildAviateReport(merged.rows, periods, true, null, merged.tracker);
     const bpa = report.bpas.find((contract) => contract.base === "G26182-04");
+    assert.equal(bpa?.originalRep, "Original rep");
+    const followOn = bpa?.transactions.find((purchase) => purchase.purchase === 2);
+    assert.ok(followOn && "rep" in followOn);
+    assert.equal(followOn.rep, "Follow-on rep");
+    const publicBpa = buildAviateReport(
+        merged.rows,
+        periods,
+        false,
+        null,
+        merged.tracker,
+    ).bpas.find((contract) => contract.base === "G26182-04");
+    assert.ok(publicBpa);
+    assert.equal("originalRep" in publicBpa, false);
+    assert.equal(
+        publicBpa.transactions.some((purchase) => "rep" in purchase),
+        false,
+    );
     assert.deepEqual(
         bpa?.transactions.map((purchase) => purchase.purchase),
         [1, 2],
@@ -463,6 +480,50 @@ test("a reassigned, source-open quote stays in the current rep aging queue after
     assert.equal(assignee?.assignedAgedOpen, 1);
     assert.equal(assignee?.monthly[0].month, "2026-01");
     assert.equal(assignee?.monthly[0].assignedAgedOpen, 1);
+    assert.deepEqual(report.agedOpenWorkload, [
+        {
+            base: "Q26001-01",
+            number: "Q26001-01-R1",
+            agency: "Agency",
+            outcome: "expired",
+            docStatus: "Timed-out loss",
+            sourceStatus: "Yellow",
+            trackerStatus: null,
+            value: 1_000_000,
+            since: "2026-01-01",
+            days: 91,
+            assignedRep: "Current rep",
+        },
+    ]);
+});
+
+test("open workload includes older cohorts, sorts oldest first and requires more than 30 days", () => {
+    const asOf = "2026-04-02";
+    const report = buildAviateReport(
+        [
+            document("Q26061-01", { created: "2026-03-02", date: "2026-03-02", status: "Open" }),
+            document("Q26062-01", { created: "2026-03-03", date: "2026-03-03", status: "Open" }),
+            document("Q26001-01", { created: "2026-01-01", date: "2026-01-01", status: "Open" }),
+            document("Q26002-01", { created: "2026-01-02", date: "2026-01-02", status: "Open" }),
+            document("8117-Q26002-01", { type: "ORDER", status: "Order", date: "2026-02-10" }),
+        ],
+        { ...periods, asOf, cohort: { from: "2026-04-01", to: asOf } },
+        false,
+        null,
+    );
+
+    assert.equal(report.cohort.agedOpen, 0);
+    assert.deepEqual(
+        report.agedOpenWorkload.map(({ base, days }) => [base, days]),
+        [
+            ["Q26001-01", 91],
+            ["Q26061-01", 31],
+        ],
+    );
+    assert.equal(
+        report.agedOpenWorkload.some((row) => "assignedRep" in row),
+        false,
+    );
 });
 
 test("pending order documents remain in recorded activity without qualifying awards", () => {
