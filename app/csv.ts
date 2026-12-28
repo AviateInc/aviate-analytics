@@ -1,4 +1,5 @@
 type CsvCell = string | number | null;
+
 export type CsvField = [label: string, value: CsvCell, unit?: string];
 export type CsvColumn<T> = [label: string, value: (record: T) => CsvCell, unit?: string];
 
@@ -19,9 +20,11 @@ function csvCell(value: CsvCell, dollars: boolean) {
     if (typeof value === "number") {
         return dollars ? value.toFixed(2) : String(value);
     }
+    
     if (value == null || value === "") {
         return "";
     }
+
     const safe = /^(\s*[=+@-]|[\t\r\n])/.test(value) ? "'" + value : value;
     return '"' + safe.replaceAll('"', '""') + '"';
 }
@@ -30,17 +33,7 @@ export function serializeCsv(header: string, rows: CsvCell[][]) {
     const columns = header.split(",");
     const valueIndex = columns.indexOf("Value");
     const unitIndex = columns.indexOf("Unit");
-    const records = rows.map((row) =>
-        row
-            .map((value, index) =>
-                csvCell(
-                    value,
-                    columns[index]?.endsWith(" (USD)") ||
-                        (index === valueIndex && row[unitIndex] === "USD"),
-                ),
-            )
-            .join(","),
-    );
+    const records = rows.map((row) => row.map((value, index) => csvCell(value, columns[index]?.endsWith(" (USD)") || (index === valueIndex && row[unitIndex] === "USD"))).join(","));
     return "\uFEFF" + [header, ...records].join("\r\n") + "\r\n";
 }
 

@@ -503,6 +503,7 @@ export function buildAviateReport(
             if (row.trackerOrder.match === "legacy invoice") {
                 diagnostics.trackerLegacyInvoices++;
             }
+            
             if (row.trackerOrder.match === "purchase recovered from invoice") {
                 diagnostics.trackerRecoveredPurchases++;
             }
@@ -897,7 +898,7 @@ function summarizePurchases(rows: Transaction[]) {
             marginCount++;
         }
     }
-    
+
     return {
         purchases: rows.length,
         orderValue,

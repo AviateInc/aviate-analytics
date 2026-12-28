@@ -25,11 +25,7 @@ test("named instance and explicit port are mutually exclusive", () => {
 });
 
 test("missing credentials fail without echoing secrets", () => {
-    assert.throws(() => readSqlConfig({ ...example, QW_SQL_HOST: undefined }), (error) =>
-        error instanceof Error &&
-        /QW_SQL_HOST/.test(error.message) &&
-        !error.message.includes(example.QW_SQL_PASSWORD),
-    );
+    assert.throws(() => readSqlConfig({ ...example, QW_SQL_HOST: undefined }), (error) => error instanceof Error && /QW_SQL_HOST/.test(error.message) && !error.message.includes(example.QW_SQL_PASSWORD));
 });
 
 test("an alternate certificate identity requires an explicit trust anchor", () => {

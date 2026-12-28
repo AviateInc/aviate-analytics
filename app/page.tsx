@@ -23,19 +23,16 @@ import { downloadCsv } from "./csv";
 import { basicQuotesCsv } from "./dashboard-csv";
 import ThemeToggle from "./theme-toggle";
 
-const currency = (c: number) =>
-    new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD",
-        maximumFractionDigits: 0,
-    }).format(c / 100);
+const currency = (c: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(c / 100);
 const percent = (n: number | null) => (n === null ? "—" : `${(n * 100).toFixed(1)}%`);
+
 const links = [
     { label: "Overview", icon: LayoutDashboard },
     { label: "Quotes", icon: ListFilter },
     { label: "Specialists", icon: Users },
     { label: "Data source", icon: Database },
 ];
+
 const labels = {
     won: "Won",
     lost: "Lost",
@@ -43,8 +40,11 @@ const labels = {
     passed: "Passed",
     unclassified: "Unclassified",
 };
+
 const pageSize = 100;
 const initial = { from: "", to: "" };
+const year = new Date().getFullYear();
+
 export default function Dashboard() {
     const [view, setView] = useState("Overview");
     const [range, setRange] = useState(initial);
@@ -59,30 +59,28 @@ export default function Dashboard() {
     const live = data?.mode === "quotewerks";
     const statuses = live ? allStatuses : allStatuses.filter((s) => s !== "unclassified");
     const statusLabels = { ...labels, passed: live ? "Passed / withdrawn" : labels.passed };
+
     useEffect(() => {
         const controller = new AbortController();
         const query = filter ? `?${new URLSearchParams(filter)}` : "";
-        fetch(`/api/analytics${query}`, { signal: controller.signal })
-            .then(async (r) => {
+
+        fetch(`/api/analytics${query}`, { signal: controller.signal }).then(async (r) => {
                 if (!r.ok) {
                     throw new Error((await r.json()).error ?? "Could not load analytics");
                 }
                 return r.json() as Promise<Analytics & { reporting?: AviateReport }>;
-            })
-            .then((result) => {
+            }).then((result) => {
                 if (!controller.signal.aborted) {
                     setData(result);
                     if (!filter) {
                         setRange({ from: result.from, to: result.to });
                     }
                 }
-            })
-            .catch((e) => {
+            }).catch((e) => {
                 if (!controller.signal.aborted) {
                     setError(e.message);
                 }
-            })
-            .finally(() => {
+            }).finally(() => {
                 if (!controller.signal.aborted) {
                     setLoading(false);
                 }
@@ -96,28 +94,19 @@ export default function Dashboard() {
         setRefresh((version) => version + 1);
     }
 
-    const quotes = useMemo(
-        () =>
-            data?.quotes.filter(
-                (q) =>
-                    (status === "all" || q.status === status) &&
-                    `${q.quoteNo} ${q.customer} ${q.specialist} ${q.sourceStatus ?? ""}`
-                        .toLowerCase()
-                        .includes(search.toLowerCase()),
-            ) ?? [],
-        [data, search, status],
-    );
-    const max = Math.max(
-        1,
-        ...(data?.trend.map((m) => statuses.reduce((n, s) => n + m[s], 0)) ?? []),
-    );
+    const quotes = useMemo(() => data?.quotes.filter((q) => (status === "all" || q.status === status) && `${q.quoteNo} ${q.customer} ${q.specialist} ${q.sourceStatus ?? ""}`.toLowerCase().includes(search.toLowerCase())) ?? [], [data, search, status]);
+
+    const max = Math.max(1, ...(data?.trend.map((m) => statuses.reduce((n, s) => n + m[s], 0)) ?? []));
+
     function exportCsv() {
         const file = basicQuotesCsv(quotes, live);
         downloadCsv(file.filename, file.header, file.rows);
     }
+
     if (data?.reporting) {
         return <AviateDashboard initial={data.reporting} />;
     }
+
     return (
         <div className="shell">
             <aside className="sidebar">
@@ -133,25 +122,24 @@ export default function Dashboard() {
                         ANALYTICS<small>AVIATE ENTERPRISES, INC.</small>
                     </span>
                 </div>
+
                 <div className="nav-label">WORKSPACE</div>
+
                 <nav aria-label="Main navigation">
                     {links.map(({ label, icon: Icon }) => (
-                        <button
-                            key={label}
-                            className={view === label ? "nav active" : "nav"}
-                            aria-current={view === label ? "page" : undefined}
-                            onClick={() => setView(label)}
-                        >
+                        <button key={label} className={view === label ? "nav active" : "nav"} aria-current={view === label ? "page" : undefined} onClick={() => setView(label)}>
                             <Icon size={19} />
                             {label}
                         </button>
                     ))}
                 </nav>
+
                 <div className="side-bottom">
                     <div className="side-source">
                         <span className="source-icon">
                             <Database size={18} />
                         </span>
+
                         <div>
                             <strong>QuoteWerks Desktop</strong>
                             <small>
@@ -167,50 +155,38 @@ export default function Dashboard() {
                     <p>Internal analytics platform</p>
                 </div>
             </aside>
+
             <div className="workspace">
                 <header className="topbar">
                     <div>
                         <span>Contracting intelligence</span>
                         <span className="breadcrumb"> / {view}</span>
                     </div>
+
                     <div className="top-actions">
                         <span className="demo-badge">
                             <i />{" "}
                             {live ? "QuoteWerks data" : data ? "Demo environment" : "Analytics"}
                         </span>
                         <ThemeToggle />
-                        <button
-                            className="icon-button"
-                            aria-label="Refresh analytics"
-                            onClick={refreshAnalytics}
-                            disabled={loading}
-                        >
+
+                        <button className="icon-button" aria-label="Refresh analytics" onClick={refreshAnalytics} disabled={loading}>
                             <RefreshCw size={18} />
                         </button>
                     </div>
                 </header>
+
                 <main>
                     <div className="page-head">
                         <div>
                             <h1>
-                                {view === "Overview"
-                                    ? "Performance overview"
-                                    : view === "Quotes"
-                                      ? "Quote register"
-                                      : view === "Specialists"
-                                        ? "Contracting specialists"
-                                        : "Integration status"}
+                                {view === "Overview" ? "Performance overview" : view === "Quotes" ? "Quote register" : view === "Specialists" ? "Contracting specialists" : "Integration status"}
                             </h1>
                             <p>
-                                {view === "Overview"
-                                    ? "Monitor quoting activity, outcomes and awarded value."
-                                    : view === "Quotes"
-                                      ? "Review quote cohorts and their outcomes."
-                                      : view === "Specialists"
-                                        ? "Compare quoting activity and decided outcomes by specialist."
-                                        : "Review the source and how outcomes are classified."}
+                                {view === "Overview" ? "Monitor quoting activity, outcomes and awarded value." : view === "Quotes" ? "Review quote cohorts and their outcomes." : view === "Specialists" ? "Compare quoting activity and decided outcomes by specialist." : "Review the source and how outcomes are classified."}
                             </p>
                         </div>
+
                         {view !== "Data source" && (
                             <form
                                 className="date-form"
@@ -234,6 +210,7 @@ export default function Dashboard() {
                                         required
                                     />
                                 </label>
+
                                 <label>
                                     <span>To</span>
                                     <input
@@ -246,12 +223,14 @@ export default function Dashboard() {
                                         required
                                     />
                                 </label>
+
                                 <button className="primary" type="submit">
                                     Apply
                                 </button>
                             </form>
                         )}
                     </div>
+
                     {data && (
                         <div className="notice">
                             <CircleHelp size={18} />
@@ -272,26 +251,20 @@ export default function Dashboard() {
                             </span>
                         </div>
                     )}
+
                     {view === "Data source" ? (
                         <section className="card source-page">
                             <div className="card-heading">
                                 <div>
                                     <h2>Analytics data source</h2>
                                     <p>
-                                        {live
-                                            ? "QuoteWerks Desktop snapshot in PostgreSQL"
-                                            : "Analytics source status"}
+                                        {live ? "QuoteWerks Desktop snapshot in PostgreSQL" : "Analytics source status"}
                                     </p>
                                 </div>
                             </div>
+
                             <p role="status">
-                                {loading
-                                    ? "Checking..."
-                                    : error
-                                      ? error
-                                      : live
-                                        ? "QuoteWerks snapshot available"
-                                        : "Demo API available"}
+                                {loading ? "Checking..." : error ? error : live ? "QuoteWerks snapshot available" : "Demo API available"}
                             </p>
                             {live && (
                                 <dl>
@@ -326,6 +299,7 @@ export default function Dashboard() {
                                     </dd>
                                 </dl>
                             )}
+
                             <button
                                 className="secondary"
                                 onClick={refreshAnalytics}
@@ -355,23 +329,13 @@ export default function Dashboard() {
                                         <div className="metrics">
                                             {[
                                                 {
-                                                    label: live
-                                                        ? "Quotes tracked"
-                                                        : "Quotes submitted",
-                                                    value: String(
-                                                        live
-                                                            ? data.summary.total
-                                                            : data.summary.submitted,
-                                                    ),
-                                                    detail: live
-                                                        ? "One per revision chain"
-                                                        : "Excludes passed opportunities",
+                                                    label: live ? "Quotes tracked" : "Quotes submitted",
+                                                    value: String(live ? data.summary.total : data.summary.submitted),
+                                                    detail: live ? "One per revision chain" : "Excludes passed opportunities",
                                                     icon: ListFilter,
                                                 },
                                                 {
-                                                    label: live
-                                                        ? "Awarded quote value"
-                                                        : "Awarded value",
+                                                    label: live ? "Awarded quote value" : "Awarded value",
                                                     value: currency(data.summary.awarded),
                                                     detail: `${data.summary.counts.won} won opportunities`,
                                                     icon: Wallet,
@@ -399,6 +363,7 @@ export default function Dashboard() {
                                                 </section>
                                             ))}
                                         </div>
+
                                         <div className="visual-grid">
                                             <section className="card">
                                                 <div className="card-heading">
@@ -408,26 +373,19 @@ export default function Dashboard() {
                                                     </div>
                                                     <span className="mini-label">Count</span>
                                                 </div>
-                                                <div
-                                                    className="chart"
-                                                    role="img"
-                                                    aria-label="Monthly quote outcomes"
-                                                >
+                                        
+                                                <div className="chart" role="img" aria-label="Monthly quote outcomes">
                                                     <div className="axis">
                                                         <span>{max}</span>
                                                         <span>{Math.round(max / 2)}</span>
                                                         <span>0</span>
                                                     </div>
+
                                                     <div className="bars">
                                                         {data.trend.map((m) => (
                                                             <div className="bar-col" key={m.month}>
                                                                 <div className="bar-space">
-                                                                    <div
-                                                                        className="bar"
-                                                                        style={{
-                                                                            height: `${(statuses.reduce((n, s) => n + m[s], 0) / max) * 100}%`,
-                                                                        }}
-                                                                    >
+                                                                    <div className="bar" style={{ height: `${(statuses.reduce((n, s) => n + m[s], 0) / max) * 100}%` }}>
                                                                         {statuses.map((s) => (
                                                                             <div
                                                                                 className={`segment ${s}`}
@@ -440,19 +398,15 @@ export default function Dashboard() {
                                                                         ))}
                                                                     </div>
                                                                 </div>
+
                                                                 <span>
-                                                                    {new Date(
-                                                                        `${m.month}-02`,
-                                                                    ).toLocaleDateString("en-US", {
-                                                                        month: "short",
-                                                                        year: "2-digit",
-                                                                        timeZone: "UTC",
-                                                                    })}
+                                                                    {new Date(`${m.month}-02`).toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" })}
                                                                 </span>
                                                             </div>
                                                         ))}
                                                     </div>
                                                 </div>
+
                                                 <div className="legend">
                                                     {statuses.map((s) => (
                                                         <span key={s}>
@@ -462,6 +416,7 @@ export default function Dashboard() {
                                                     ))}
                                                 </div>
                                             </section>
+
                                             <section className="card">
                                                 <div className="card-heading">
                                                     <div>
@@ -470,10 +425,12 @@ export default function Dashboard() {
                                                     </div>
                                                     <ChevronDown size={17} />
                                                 </div>
+
                                                 <div className="outcome-total">
                                                     <strong>{data.summary.total}</strong>
                                                     <span>Total opportunities</span>
                                                 </div>
+
                                                 <div className="outcome-strip">
                                                     {statuses.map((s) => (
                                                         <span
@@ -483,6 +440,7 @@ export default function Dashboard() {
                                                         />
                                                     ))}
                                                 </div>
+                                                
                                                 <div className="outcome-list">
                                                     {statuses.map((s) => (
                                                         <div key={s}>
@@ -500,6 +458,7 @@ export default function Dashboard() {
                                         </div>
                                     </>
                                 )}
+                                
                                 {(view === "Overview" || view === "Specialists") && (
                                     <section className="card table-card">
                                         <div className="card-heading">
@@ -507,15 +466,14 @@ export default function Dashboard() {
                                                 <h2>Specialist performance</h2>
                                                 <p>Quote-date cohort by assigned specialist</p>
                                             </div>
+
                                             {view === "Overview" && (
-                                                <button
-                                                    className="secondary"
-                                                    onClick={() => setView("Specialists")}
-                                                >
+                                                <button className="secondary" onClick={() => setView("Specialists")}>
                                                     View specialists
                                                 </button>
                                             )}
                                         </div>
+
                                         <div className="table-scroll">
                                             <table>
                                                 <thead>
@@ -534,6 +492,7 @@ export default function Dashboard() {
                                                         <th>Open pipeline</th>
                                                     </tr>
                                                 </thead>
+
                                                 <tbody>
                                                     {data.specialists.map((s) => (
                                                         <tr key={s.name}>
@@ -557,6 +516,7 @@ export default function Dashboard() {
                                         </div>
                                     </section>
                                 )}
+
                                 {view === "Quotes" && (
                                     <section className="card table-card">
                                         <div className="card-heading">
@@ -567,10 +527,12 @@ export default function Dashboard() {
                                                     {live ? "quotes" : "sample records"}
                                                 </p>
                                             </div>
+
                                             <button className="secondary" onClick={exportCsv}>
                                                 <ArrowDownToLine size={16} /> Export CSV
                                             </button>
                                         </div>
+
                                         <div className="table-filters">
                                             <label className="search">
                                                 <Search size={16} />
@@ -583,6 +545,7 @@ export default function Dashboard() {
                                                     }}
                                                 />
                                             </label>
+
                                             <select
                                                 aria-label="Filter by status"
                                                 value={status}
@@ -599,6 +562,7 @@ export default function Dashboard() {
                                                 ))}
                                             </select>
                                         </div>
+
                                         <div className="table-scroll">
                                             <table>
                                                 <thead>
@@ -612,6 +576,7 @@ export default function Dashboard() {
                                                         <th>Quote value</th>
                                                     </tr>
                                                 </thead>
+
                                                 <tbody>
                                                     {quotes.slice(0, visibleRows).map((q) => (
                                                         <tr key={q.id}>
@@ -636,15 +601,14 @@ export default function Dashboard() {
                                                     ))}
                                                 </tbody>
                                             </table>
+
                                             {!quotes.length && (
                                                 <p className="no-results">No matching quotes.</p>
                                             )}
                                         </div>
+
                                         {quotes.length > visibleRows && (
-                                            <button
-                                                className="secondary show-quotes"
-                                                onClick={() => setVisibleRows((n) => n + pageSize)}
-                                            >
+                                            <button className="secondary show-quotes" onClick={() => setVisibleRows((n) => n + pageSize)}>
                                                 Show more quotes
                                             </button>
                                         )}
@@ -653,8 +617,9 @@ export default function Dashboard() {
                             </>
                         )
                     )}
-                    <footer>
-                        © Aviate Enterprises, Inc. <span>Analytics · Development v0.1</span>
+
+                    <footer className="text-[#d4af37]">
+                       <p>© { year } Aviate Enterprises, Inc. <span>Analytics · Development v0.1</span></p> 
                     </footer>
                 </main>
             </div>

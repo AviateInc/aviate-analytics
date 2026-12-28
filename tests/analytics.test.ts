@@ -18,9 +18,6 @@ test("empty decisions are null, not a misleading zero rate", () => assert.equal(
 test("date filters and totals reconcile across specialists", () => {
     const result = buildAnalytics(fixtures, "2026-08-01", "2026-08-31");
     assert.equal(result.quotes.length, 24);
-    assert.equal(
-        result.specialists.reduce((a, b) => a + b.awarded, 0),
-        result.summary.awarded,
-    );
+    assert.equal(result.specialists.reduce((a, b) => a + b.awarded, 0), result.summary.awarded);
     assert.ok(result.quotes.every((r) => r.quoteDate.startsWith("2026-08")));
 });

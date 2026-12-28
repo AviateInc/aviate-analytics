@@ -3,41 +3,28 @@ import { csvHeading, csvTable, csvUsd, type CsvField } from "./csv";
 import { quoteColumns, quotePeriodColumns } from "./dashboard-csv";
 
 export type Specialist = NonNullable<AviateReport["staff"]>["specialists"][number];
+
 type Periods = AviateReport["periods"];
 type Quote = AviateReport["quotes"][number];
 type MetricSection = { section: string; fields: CsvField[] };
 
-export const monthInPeriod = (month: string, period: DateRange) =>
-    month >= period.from.slice(0, 7) && month <= period.to.slice(0, 7);
+export const monthInPeriod = (month: string, period: DateRange) => month >= period.from.slice(0, 7) && month <= period.to.slice(0, 7);
 
 const percent = (rate: number | null) => (rate === null ? null : Number((rate * 100).toFixed(4)));
 
 function filename(name: string, report: string, asOf: string) {
-    const slug = name
-        .normalize("NFKD")
-        .replace(/\p{M}/gu, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 60);
+    const slug = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
     return `aviate-${slug || "specialist"}-${report}-${asOf}.csv`;
 }
 
-export function specialistPerformanceCsv(
-    specialist: Specialist,
-    periods: Periods,
-    evidenceUnavailable: boolean,
-    scope: "performance" | "summary" = "performance",
-) {
-    function metricsFor(
-        metrics: Specialist | Specialist["monthly"][number],
-        month: string | null,
-    ): MetricSection[] {
+export function specialistPerformanceCsv(specialist: Specialist, periods: Periods, evidenceUnavailable: boolean, scope: "performance" | "summary" = "performance") {
+    function metricsFor(metrics: Specialist | Specialist["monthly"][number], month: string | null): MetricSection[] {
         const creation = month === null || monthInPeriod(month, periods.cohort);
         const award = month === null || monthInPeriod(month, periods.awards);
         const purchase = month === null || monthInPeriod(month, periods.purchases);
         const purchaseEvidence = purchase && !evidenceUnavailable;
         const periodTotal = month === null && purchaseEvidence;
+
         return [
             {
                 section: "Quote Activity",
@@ -52,17 +39,10 @@ export function specialistPerformanceCsv(
             {
                 section: "Wins and Losses",
                 fields: [
-                    [
-                        "Cohort Wins",
-                        creation && !evidenceUnavailable ? metrics.counts.awarded : null,
-                    ],
+                    ["Cohort Wins", creation && !evidenceUnavailable ? metrics.counts.awarded : null],
                     ["Cohort Losses", creation ? metrics.losses : null],
                     ["Cohort Win Rate", creation ? percent(metrics.winRate) : null, "%"],
-                    [
-                        "Decided Quote Win Rate",
-                        creation ? percent(metrics.decidedWinRate) : null,
-                        "%",
-                    ],
+                    ["Decided Quote Win Rate", creation ? percent(metrics.decidedWinRate) : null, "%"],
                     ["Awards Received", award && !evidenceUnavailable ? metrics.awards : null],
                 ],
             },
@@ -70,58 +50,28 @@ export function specialistPerformanceCsv(
                 section: "Orders and Purchases",
                 fields: [
                     ["Recorded Order Documents", purchase ? metrics.orderDocumentCount : null],
-                    [
-                        "Pretax Recorded Document Subtotal",
-                        purchase ? csvUsd(metrics.orderDocumentSubtotal) : null,
-                        "USD",
-                    ],
+                    ["Pretax Recorded Document Subtotal", purchase ? csvUsd(metrics.orderDocumentSubtotal) : null, "USD"],
                     ["Confirmed Purchases", purchaseEvidence ? metrics.purchases : null],
                     ["Order Value", purchaseEvidence ? csvUsd(metrics.orderValue) : null, "USD"],
-                    [
-                        "Order Value on Own Opportunities",
-                        periodTotal ? csvUsd(specialist.ownOrderValue) : null,
-                        "USD",
-                    ],
-                    [
-                        "Order Value on Other Specialists' Opportunities",
-                        periodTotal ? csvUsd(specialist.otherOrderValue) : null,
-                        "USD",
-                    ],
-                    [
-                        "Order Value With Unknown Original Owner",
-                        periodTotal ? csvUsd(specialist.unknownOwnerValue) : null,
-                        "USD",
-                    ],
+                    ["Order Value on Own Opportunities", periodTotal ? csvUsd(specialist.ownOrderValue) : null, "USD"],
+                    ["Order Value on Other Specialists' Opportunities", periodTotal ? csvUsd(specialist.otherOrderValue) : null, "USD"],
+                    ["Order Value With Unknown Original Owner", periodTotal ? csvUsd(specialist.unknownOwnerValue) : null, "USD"],
                 ],
             },
             {
                 section: "Profitability",
                 fields: [
                     ["Profit", purchaseEvidence ? csvUsd(metrics.profit) : null, "USD"],
-                    [
-                        "Weighted Margin",
-                        purchaseEvidence ? percent(metrics.weightedMargin) : null,
-                        "%",
-                    ],
-                    [
-                        "Average Margin",
-                        purchaseEvidence ? percent(metrics.averageMargin) : null,
-                        "%",
-                    ],
+                    ["Weighted Margin", purchaseEvidence ? percent(metrics.weightedMargin) : null, "%"],
+                    ["Average Margin", purchaseEvidence ? percent(metrics.averageMargin) : null, "%"],
                 ],
             },
             {
                 section: "Data Coverage",
                 fields: [
                     ["Quotes With Missing Values", creation ? metrics.missingQuoteValues : null],
-                    [
-                        "Purchases With Missing Values",
-                        purchaseEvidence ? metrics.missingValues : null,
-                    ],
-                    [
-                        "Purchases With Missing Profit",
-                        purchaseEvidence ? metrics.missingProfit : null,
-                    ],
+                    ["Purchases With Missing Values", purchaseEvidence ? metrics.missingValues : null],
+                    ["Purchases With Missing Profit", purchaseEvidence ? metrics.missingProfit : null],
                 ],
             },
         ];

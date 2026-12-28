@@ -92,12 +92,7 @@ test("Tracker reconciles each BPA purchase independently when invoice numbers re
         document("F26182-04"),
         document("G26182-05", { status: "Dead" }),
         document("6308-G26182-04-P1", { type: "ORDER", status: "Billed", date: "2026-09-01" }),
-        document("6308-G26182-04-P2", {
-            type: "ORDER",
-            status: "Orange",
-            date: "2026-10-01",
-            rep: "Follow-on rep",
-        }),
+        document("6308-G26182-04-P2", { type: "ORDER", status: "Orange", date: "2026-10-01", rep: "Follow-on rep" }),
         document("6308-G26182-04-P3", { type: "ORDER", status: "Orange", date: "2026-10-02" }),
         document("6308-G26182-04-P4", { type: "ORDER", status: "Orange", date: "2026-10-03" }),
         document("6308-Q26182-06", { type: "ORDER", status: "Billed", date: "2026-09-01" }),
@@ -105,31 +100,16 @@ test("Tracker reconciles each BPA purchase independently when invoice numbers re
     const merged = reconcileTracker(rows, snapshot, periods.asOf);
     const report = buildAviateReport(merged.rows, periods, true, null, merged.tracker);
     const bpa = report.bpas.find((contract) => contract.base === "G26182-04");
-    assert.deepEqual(
-        bpa?.transactions.map((purchase) => purchase.purchase),
-        [1, 2],
-    );
-    assert.deepEqual(
-        bpa?.transactions.map((purchase) => purchase.date),
-        ["2026-08-31", "2026-09-30"],
-    );
+    assert.deepEqual(bpa?.transactions.map((purchase) => purchase.purchase), [1, 2]);
+    assert.deepEqual(bpa?.transactions.map((purchase) => purchase.date), ["2026-08-31", "2026-09-30"]);
     assert.equal(report.awards, 2);
     assert.equal(report.diagnostics.trackerCancelledOrders, 1);
     assert.equal(report.diagnostics.trackerOrdersForReview, 1);
-    assert.equal(
-        report.quotes.find((quote) => quote.base === "G26182-04")?.awardDocument?.dateSource,
-        "Tracker PO receipt",
-    );
-    assert.equal(
-        report.quotes.find((quote) => quote.base === "F26182-04")?.trackerStatus,
-        "Submitted",
-    );
+    assert.equal(report.quotes.find((quote) => quote.base === "G26182-04")?.awardDocument?.dateSource, "Tracker PO receipt");
+    assert.equal(report.quotes.find((quote) => quote.base === "F26182-04")?.trackerStatus, "Submitted");
     assert.equal(report.quotes.find((quote) => quote.base === "F26182-04")?.outcome, "expired");
     assert.equal(report.cohort.counts.dropped, 1);
-    assert.equal(
-        report.staff?.specialists.find((row) => row.name === "Follow-on rep")?.orderValue,
-        1_000_000,
-    );
+    assert.equal(report.staff?.specialists.find((row) => row.name === "Follow-on rep")?.orderValue, 1_000_000);
 });
 
 test("Tracker recovers legacy invoices and unnumbered purchases only with corroborating records", () => {
@@ -168,37 +148,18 @@ test("Tracker recovers legacy invoices and unnumbered purchases only with corrob
     const merged = reconcileTracker(rows, snapshot, periods.asOf, true);
     const report = buildAviateReport(merged.rows, periods, true, null, merged.tracker);
     assert.equal(report.awards, 1);
-    assert.deepEqual(
-        report.bpas[0]?.transactions.map((row) => row.purchase),
-        [1, 2],
-    );
+    assert.deepEqual(report.bpas[0]?.transactions.map((row) => row.purchase), [1, 2]);
     assert.equal(report.diagnostics.trackerLegacyInvoices, 1);
     assert.equal(report.diagnostics.trackerRecoveredPurchases, 1);
     assert.equal(report.cohort.winRate, 1 / 3);
     assert.equal(report.cohort.decidedWinRate, 1 / 2);
-    assert.ok(
-        report.exceptions.some(
-            (row) =>
-                row.number === "6006-G26182-04" && row.reason.includes("omits the purchase number"),
-        ),
-    );
-    assert.ok(
-        report.exceptions.some(
-            (row) => row.number === "035-G26182-04-P5" && row.reason === "Unsupported file number",
-        ),
-    );
-    assert.ok(
-        report.exceptions.some((row) => row.number === "G26182-04-P4" && row.source === "Tracker"),
-    );
+    assert.ok(report.exceptions.some((row) => row.number === "6006-G26182-04" && row.reason.includes("omits the purchase number")));
+    assert.ok(report.exceptions.some((row) => row.number === "035-G26182-04-P5" && row.reason === "Unsupported file number"));
+    assert.ok(report.exceptions.some((row) => row.number === "G26182-04-P4" && row.source === "Tracker"));
 });
 
 test("file numbers preserve prefixes and variants across inconsistent revision and purchase suffixes", () => {
-    assert.deepEqual(parseFileNumber("8116-q26182-04 - A R-10 -P24"), {
-        base: "Q26182-04A",
-        invoice: "8116",
-        revision: 10,
-        purchase: 24,
-    });
+    assert.deepEqual(parseFileNumber("8116-q26182-04 - A R-10 -P24"), { base: "Q26182-04A", invoice: "8116", revision: 10, purchase: 24 });
     assert.equal(parseFileNumber("G26182-04B-REV2")?.base, "G26182-04B");
     assert.equal(parseFileNumber("Q26182-04 R1")?.revision, 1);
     assert.equal(parseFileNumber("Q25366-04"), null);
@@ -246,18 +207,16 @@ test("one first award and multiple pretax purchases use separate periods and sta
     assert.equal(report.evidenceUnavailable, false);
     assert.equal(report.cohort.counts.sourcesSought, 1);
     assert.equal(report.quotes.find((quote) => quote.base === "Q26182-04")?.value, 1_200_000);
+
     const awardedQuote = report.quotes.find((quote) => quote.base === "Q26182-04");
     assert.equal(awardedQuote?.docStatus, "Order");
     assert.equal(awardedQuote?.sourceStatus, "Dead");
-    assert.deepEqual(awardedQuote?.awardDocument, {
-        number: "8116-Q26182-04",
-        date: "2026-08-01",
-        sourceStatus: "Billed",
-    });
+    assert.deepEqual(awardedQuote?.awardDocument, { number: "8116-Q26182-04", date: "2026-08-01", sourceStatus: "Billed" });
     assert.equal(report.awards, 1);
     assert.equal(report.finance.purchases, 2);
     assert.equal(report.finance.orderValue, 1_500_000);
     assert.equal(report.finance.profit, 250_000);
+
     const original = report.staff?.specialists.find((row) => row.name === "Original rep");
     const assigned = report.staff?.specialists.find((row) => row.name === "Revision rep");
     const followOn = report.staff?.specialists.find((row) => row.name === "Follow-on rep");
@@ -268,10 +227,7 @@ test("one first award and multiple pretax purchases use separate periods and sta
     assert.equal(assigned?.assigned, 1);
     assert.equal(assigned?.monthly[0].month, "2026-07");
     assert.equal(assigned?.monthly[0].assigned, 1);
-    assert.equal(
-        report.quotes.find((row) => row.base === "Q26182-04")?.assignedRep,
-        "Revision rep",
-    );
+    assert.equal(report.quotes.find((row) => row.base === "Q26182-04")?.assignedRep, "Revision rep");
     assert.equal(followOn?.otherOrderValue, 500_000);
     assert.equal(followOn?.monthly[0].month, "2026-09");
     assert.equal(followOn?.monthly[0].orderValue, 500_000);
@@ -279,61 +235,35 @@ test("one first award and multiple pretax purchases use separate periods and sta
     assert.equal(report.staff?.intake[0].name, "Intake owner");
     assert.equal(report.monthly.find((row) => row.month === "2026-09")?.awards, 0);
     assert.equal(report.monthly.find((row) => row.month === "2026-09")?.orderValue, 500_000);
+
     const publicReport = buildAviateReport(rows, periods, false, null);
     assert.equal(publicReport.staff, null);
     assert.deepEqual(publicReport.contacts, []);
-    assert.doesNotMatch(
-        JSON.stringify(publicReport),
-        /Original rep|Revision rep|Follow-on rep|Purchasing contact|Intake owner|assignedRep/,
-    );
+    assert.doesNotMatch(JSON.stringify(publicReport), /Original rep|Revision rep|Follow-on rep|Purchasing contact|Intake owner|assignedRep/);
+    
     const september = { from: "2026-09-01", to: "2026-09-30" };
-    const scoped = buildAviateReport(
-        rows,
-        { ...periods, awards: september, purchases: september },
-        false,
-        null,
-    );
+    const scoped = buildAviateReport(rows, { ...periods, awards: september, purchases: september }, false, null);
     assert.equal(scoped.cohort.counts.awarded, 1);
     assert.equal(scoped.awards, 0);
     assert.equal(scoped.finance.orderValue, 500_000);
 });
 
 test("loss boundary, uncertain order evidence and a lone follow-on purchase remain distinct", () => {
-    const quote = document("Q26001-01", {
-        date: "2026-01-01",
-        created: "2026-01-01",
-        expires: "2026-01-31",
-        status: "Yellow",
-    });
-
-    assert.equal(
-        buildAviateReport([quote], { ...periods, asOf: "2026-03-31" }, false, null).quotes[0]
-            .outcome,
-        "open",
-    );
+    const quote = document("Q26001-01", { date: "2026-01-01", created: "2026-01-01", expires: "2026-01-31", status: "Yellow" });
+    assert.equal(buildAviateReport([quote], { ...periods, asOf: "2026-03-31" }, false, null).quotes[0].outcome, "open");
 
     const expired = buildAviateReport([quote], { ...periods, asOf: "2026-04-01" }, false, null);
     assert.equal(expired.quotes[0].outcome, "expired");
     assert.equal(expired.quotes[0].docStatus, "Timed-out loss");
     assert.equal(expired.cohort.losses, 1);
 
-    const pendingOrder = document("8116-Q26001-01", {
-        type: "ORDER",
-        status: "Quoted",
-        date: "2026-04-01",
-    });
-
+    const pendingOrder = document("8116-Q26001-01", { type: "ORDER", status: "Quoted", date: "2026-04-01" });
     const pending = buildAviateReport([quote, pendingOrder], periods, false, null);
     assert.equal(pending.cohort.counts.review, 1);
     assert.equal(pending.cohort.winRate, null);
     assert.equal(pending.diagnostics.orderDocumentsAwaitingReview, 1);
 
-    const purchase = document("8117-Q26001-01-P2", {
-        type: "ORDER",
-        status: "Order",
-        date: "2026-04-02",
-    });
-
+    const purchase = document("8117-Q26001-01-P2", { type: "ORDER", status: "Order", date: "2026-04-02" });
     const followOn = buildAviateReport([quote, pendingOrder, purchase], periods, false, null);
     assert.equal(followOn.awards, 0);
     assert.equal(followOn.finance.orderValue, 1_000_000);
@@ -417,14 +347,10 @@ test("pending order documents remain in recorded activity without qualifying awa
     assert.equal(report.recordedOrders.orderDocumentCount, 2);
     assert.equal(report.recordedOrders.orderDocumentSubtotal, 725_000);
     assert.equal(report.recordedOrders.missingOrderDocumentSubtotals, 1);
-    assert.deepEqual(
-        report.recordedOrders.byStatus.map((row) => row.status),
-        ["QUOTED", "SUBMITTAL"],
-    );
+    assert.deepEqual(report.recordedOrders.byStatus.map((row) => row.status), ["QUOTED", "SUBMITTAL"]);
     assert.equal(report.coverage, "2026-08-03");
 
     const rep = report.staff?.specialists.find((row) => row.name === "Order rep");
-
     assert.equal(rep?.orderDocumentCount, 2);
     assert.equal(rep?.monthly[0].orderDocumentSubtotal, 725_000);
     assert.equal(rep?.monthly[0].awards, 0);
