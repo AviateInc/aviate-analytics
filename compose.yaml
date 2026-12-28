@@ -70,6 +70,14 @@ services:
             postgres:
                 condition: service_healthy
         restart: unless-stopped
+    tracker-import:
+        profiles: [tracker]
+        image: aviate-analytics:local
+        command: [node, --import, tsx, server/tracker-import.ts]
+        environment: *db-env
+        depends_on:
+            postgres:
+                condition: service_healthy
     api:
         image: aviate-analytics:local
         command: [npm, run, api]

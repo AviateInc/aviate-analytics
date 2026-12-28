@@ -1,9 +1,33 @@
 param(
-    [string]$TrackerPath = (Join-Path $env:APPDATA 'Tracker/TrackerV3c.accdb')
+    [string]$TrackerPath = (Join-Path $env:APPDATA 'Tracker/TrackerV3c.accdb'),
+    [switch]$Scheduled
 )
 
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$logDirectory = Join-Path $env:LOCALAPPDATA 'Aviate Analytics'
+
+if ($Scheduled) {
+    $pacific = [TimeZoneInfo]::FindSystemTimeZoneById('Pacific Standard Time')
+    $now = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $pacific)
+    if ($now.TimeOfDay -lt (New-TimeSpan -Hours 3 -Minutes 20)) {
+        return
+    }
+}
+
+function Write-TrackerLog([string]$Message) {
+    New-Item -Path $logDirectory -ItemType Directory -Force | Out-Null
+    Add-Content -LiteralPath (Join-Path $logDirectory 'tracker-refresh.log') -Encoding UTF8 -Value ("[{0:yyyy-MM-dd HH:mm:ss zzz}] {1}" -f [DateTimeOffset]::Now, $Message)
+}
+
+function Read-PostgresValue([string]$Sql) {
+    $value = docker compose exec -T postgres psql -X -U analytics -d analytics -At -v ON_ERROR_STOP=1 -c $Sql
+    if ($LASTEXITCODE -ne 0) {
+        throw 'PostgreSQL could not be reached.'
+    }
+    return ($value -join '').Trim()
+}
+
 $channels = @(
     @{ Name = 'standard'; Quotes = 'dbo_tbl_Quotes'; Orders = 'dbo_tbl_Orders'; OrderStatus = 'OrderStatus' },
     @{ Name = 'grainger'; Quotes = 'dbo_tbl_Grainger'; Orders = 'dbo_tbl_Grainger_Orders'; OrderStatus = 'OrderStatus' },
@@ -33,28 +57,65 @@ function Read-TrackerTable($Database, [string]$Sql, [string]$Channel, [string[]]
     }
 }
 
-Push-Location (Join-Path $PSScriptRoot '..')
+$mutex = [System.Threading.Mutex]::new($false, 'Local\AviateAnalyticsTrackerRefresh')
 try {
-    $engine = New-Object -ComObject DAO.DBEngine.120
-    $database = $engine.OpenDatabase($TrackerPath, $false, $true)
     try {
-        $quotes = @(foreach ($channel in $channels) {
-            $sql = 'SELECT [tid], [QUOTENUM], [qStatus], [Status], [SSaught], [Received] FROM [' + $channel.Quotes + ']'
-            Read-TrackerTable $database $sql $channel.Name @('id', 'number', 'status', 'color', 'sourcesSought', 'received')
-        })
-        $orders = @(foreach ($channel in $channels) {
-            $sql = 'SELECT [ID], [QUOTENUM], [OrderNum], [InvNum], [fState], [' + $channel.OrderStatus + '], [DatePORec], [cancel_date] FROM [' + $channel.Orders + ']'
-            Read-TrackerTable $database $sql $channel.Name @('id', 'quoteNumber', 'number', 'invoice', 'workflow', 'status', 'received', 'cancelled')
-        })
-    } finally {
-        $database.Close()
+        $acquired = $mutex.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        $acquired = $true
     }
 
-    $snapshot = ConvertTo-Json -InputObject @{ quotes = $quotes; orders = $orders } -Depth 4 -Compress
-    $snapshot | docker compose exec -T api node --import tsx server/tracker-import.ts
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Tracker staging failed. The previous successful snapshot is still available.'
+    if (-not $acquired) {
+        Write-Output 'Another Tracker refresh is already running.'
+        return
     }
+
+    Push-Location (Join-Path $PSScriptRoot '..')
+    try {
+        $phase = 'checking Docker and PostgreSQL'
+        $snapshotTable = Read-PostgresValue "SELECT to_regclass('tracker.snapshot');"
+        if ($Scheduled -and $snapshotTable) {
+            $doneToday = Read-PostgresValue "SELECT (imported_at AT TIME ZONE 'America/Los_Angeles')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'America/Los_Angeles')::date FROM tracker.snapshot WHERE singleton;"
+            if ($doneToday -eq 't') {
+                Write-Output 'Tracker has already been refreshed today.'
+                return
+            }
+        }
+
+        $phase = 'reading the Tracker tables'
+        $engine = New-Object -ComObject DAO.DBEngine.120
+        $database = $engine.OpenDatabase($TrackerPath, $false, $true)
+        try {
+            $quotes = @(foreach ($channel in $channels) {
+                $sql = 'SELECT [tid], [QUOTENUM], [qStatus], [Status], [SSaught], [Received] FROM [' + $channel.Quotes + ']'
+                Read-TrackerTable $database $sql $channel.Name @('id', 'number', 'status', 'color', 'sourcesSought', 'received')
+            })
+            $orders = @(foreach ($channel in $channels) {
+                $sql = 'SELECT [ID], [QUOTENUM], [OrderNum], [InvNum], [fState], [' + $channel.OrderStatus + '], [DatePORec], [cancel_date] FROM [' + $channel.Orders + ']'
+                Read-TrackerTable $database $sql $channel.Name @('id', 'quoteNumber', 'number', 'invoice', 'workflow', 'status', 'received', 'cancelled')
+            })
+        } finally {
+            $database.Close()
+        }
+
+        $phase = 'staging the Tracker snapshot'
+        $snapshot = ConvertTo-Json -InputObject @{ quotes = $quotes; orders = $orders } -Depth 4 -Compress
+        $snapshot | docker compose run --rm --no-deps -T tracker-import
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Tracker staging failed.'
+        }
+    } catch {
+        $message = "Tracker refresh failed while $phase. The last successful snapshot is still available if one exists."
+        Write-TrackerLog $message
+        throw $message
+    } finally {
+        Pop-Location
+    }
+
+    Write-TrackerLog "Tracker refresh completed with $($quotes.Count) quotes and $($orders.Count) orders."
 } finally {
-    Pop-Location
+    if ($acquired) {
+        $mutex.ReleaseMutex()
+    }
+    $mutex.Dispose()
 }

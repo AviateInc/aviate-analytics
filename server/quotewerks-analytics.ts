@@ -10,6 +10,7 @@ import {
     type ReportPeriods,
 } from "./aviate-reporting";
 import { reconcileTracker, type TrackerSnapshot } from "./tracker-reporting";
+import { pacificClock } from "./refresh-status";
 
 export type RequestedPeriods = Partial<ReportPeriods>;
 
@@ -32,18 +33,6 @@ function trailingYear(end: string): DateRange {
     date.setUTCDate(1);
     date.setUTCMonth(date.getUTCMonth() - 11);
     return { from: date.toISOString().slice(0, 10), to: end };
-}
-
-function reportingToday() {
-    const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/Los_Angeles",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-    }).formatToParts();
-    return ["year", "month", "day"]
-        .map((type) => parts.find((part) => part.type === type)?.value)
-        .join("-");
 }
 
 export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, management: boolean) {
@@ -73,7 +62,8 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
             }),
     ]);
 
-    const asOf = requested.asOf ?? reportingToday();
+    const now = new Date();
+    const asOf = requested.asOf ?? pacificClock(now).day;
     const stored = documents.rows.map((row) => ({
         ...row,
         subtotal: cents(row.subtotal),
@@ -127,6 +117,7 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         management,
         documents.rows[0]?.imported_at?.toISOString() ?? null,
         reconciled?.tracker,
+        now,
     );
 
     const statusMap = {

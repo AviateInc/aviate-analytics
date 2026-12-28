@@ -73,6 +73,10 @@ const monthLabel = (value: string) =>
         timeZone: "UTC",
     });
 const periodLabel = (period: DateRange) => period.from + " to " + period.to;
+const importDate = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    dateStyle: "medium",
+});
 
 function DateFields({
     label,
@@ -146,6 +150,18 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     );
 
     const unavailable = report.evidenceUnavailable;
+    const delayedSources = [
+        {
+            name: "QuoteWerks",
+            importedAt: report.importedAt,
+            status: report.refreshStatus?.quoteWerks,
+        },
+        {
+            name: "Tracker",
+            importedAt: report.tracker?.importedAt,
+            status: report.refreshStatus?.tracker,
+        },
+    ].filter(({ status }) => status && status.state !== "current");
     const exceptionQuery = exceptionSearch.trim().toLowerCase();
     const matchingExceptions = exceptionQuery
         ? report.exceptions.filter((row) =>
@@ -159,6 +175,12 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     const awardRevenue = report.finance.missingValues
         ? "Known pretax values"
         : "Pretax purchase subtotal";
+    const orderValueToQuoteValue =
+        unavailable ||
+        report.cohort.quotedValue <= 0 ||
+        (report.finance.purchases > 0 && report.finance.missingValues === report.finance.purchases)
+            ? null
+            : report.finance.orderValue / report.cohort.quotedValue;
 
     async function load(next: ReportPeriods, access = credential) {
         setBusy(true);
@@ -340,15 +362,34 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                     ? "Source documents through " + report.coverage
                                     : "Source document date unavailable"}
                                 {report.importedAt
-                                    ? " • Imported " +
-                                      new Date(report.importedAt).toLocaleDateString()
+                                    ? " • QuoteWerks imported " +
+                                      importDate.format(new Date(report.importedAt))
                                     : ""}
                                 {report.tracker &&
                                     " • Tracker imported " +
-                                        new Date(report.tracker.importedAt).toLocaleDateString()}
+                                        importDate.format(new Date(report.tracker.importedAt))}
                             </p>
                         </div>
                     </div>
+
+                    {delayedSources.length > 0 && (
+                        <div className="notice" role="status">
+                            <div>
+                                <strong>Source refresh needs attention.</strong>
+                                {delayedSources.map(({ name, importedAt, status }) => (
+                                    <p key={name}>
+                                        {status?.state === "stale" && importedAt
+                                            ? name +
+                                              " last refreshed " +
+                                              importDate.format(new Date(importedAt)) +
+                                              "."
+                                            : name + " has no successful import yet."}{" "}
+                                        Expected a snapshot dated {status?.expectedDate} or later.
+                                    </p>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {unavailable && (
                         <div className="notice" role="status">
@@ -585,6 +626,13 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         <p>
                                             {currency(report.cohort.quotedValue)} in known pretax
                                             quote value
+                                        </p>
+                                        <p>
+                                            <strong>{percent(orderValueToQuoteValue)}</strong> order
+                                            value as a share of known pretax quote value
+                                        </p>
+                                        <p>
+                                            Uses the selected purchase and quote creation periods.
                                         </p>
                                     </div>
                                 </div>

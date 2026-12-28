@@ -3,6 +3,7 @@ import type {
     TrackerQuoteEvidence,
     TrackerReport,
 } from "./tracker-reporting";
+import { snapshotStatus } from "./refresh-status";
 
 export type DateRange = { from: string; to: string };
 
@@ -418,6 +419,7 @@ export function buildAviateReport(
     management: boolean,
     importedAt: string | null,
     tracker?: TrackerReport,
+    now = new Date(),
 ) {
     const diagnostics: Diagnostics = {
         unsupportedFiles: 0,
@@ -503,7 +505,7 @@ export function buildAviateReport(
             if (row.trackerOrder.match === "legacy invoice") {
                 diagnostics.trackerLegacyInvoices++;
             }
-            
+
             if (row.trackerOrder.match === "purchase recovered from invoice") {
                 diagnostics.trackerRecoveredPurchases++;
             }
@@ -722,6 +724,10 @@ export function buildAviateReport(
         periods,
         coverage,
         importedAt,
+        refreshStatus: {
+            quoteWerks: snapshotStatus(importedAt, "quoteWerks", now),
+            tracker: snapshotStatus(tracker?.importedAt ?? null, "tracker", now),
+        },
         tracker: tracker
             ? { importedAt: tracker.importedAt, unmatchedOrders: tracker.unmatchedOrders }
             : null,
@@ -828,7 +834,10 @@ function summarizeWorkload(assigned: Opportunity[]) {
 }
 
 function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
-    const counts = Object.fromEntries(outcomes.map((outcome) => [outcome, 0])) as Record<Outcome, number>;
+    const counts = Object.fromEntries(outcomes.map((outcome) => [outcome, 0])) as Record<
+        Outcome,
+        number
+    >;
 
     let quotedValue = 0;
     let agedOpen = 0;

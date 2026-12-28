@@ -81,19 +81,23 @@ In **Specialists**, compare Sales Reps across the selected periods or choose one
 
 ### Nightly refresh
 
-With the imported snapshot and `.env.local` configured, run `docker compose up -d qw-nightly` to enable the on-premises worker. It runs after 3 a.m. Pacific on the first available check each day, skips a day with a successful manual import, and keeps the previous snapshot when an import fails. The host and Docker must be running. Use `docker compose logs qw-nightly` to see its status.
+With the imported snapshot and `.env.local` configured, run `docker compose up -d qw-nightly` to enable the on-premises worker. It runs after 3 a.m. Pacific on the first available check each day and skips a day with a successful manual import. It waits for PostgreSQL and retries failed imports after 15 minutes. Use `docker compose logs qw-nightly` to see its status.
 
 The current read-only source is the QuoteWerks Desktop v26 `QuoteWerks` database on `truenas:11433`. The importer uses the LAN address because that hostname does not resolve inside Docker on the current workstation. Its self-signed certificate is pinned to the previously observed fingerprint and validated on connect. A QuoteWerks Web REST adapter requires the tenant endpoint, authorized read-only API credentials and verified field mappings. [QuoteWerks Web REST API](https://info.quotewerks.com/knowledge-base/what-is-the-quotewerks-web-rest-api)
 
 ### Tracker status and purchase reconciliation
 
-On the Windows workstation with Tracker installed, run this from the repository after starting the analytics API.
+On the Windows workstation with Tracker installed, run this from the repository after starting Docker and the PostgreSQL service. Build the local analytics image first if it is missing.
 
 ```powershell
 powershell.exe -NoProfile -File scripts/refresh-tracker.ps1
 ```
 
-The script uses the current Windows user's Tracker links and opens the Access file and its recordsets read-only. It stages a single snapshot in PostgreSQL with records from the standard, Grainger, GSA, and roofing tables. It uses the Tracker file under the Windows user's app data by default. Use `-TrackerPath` for another installation. Failed imports leave the last successful snapshot available. On the configured workstation, Windows Task Scheduler runs the Tracker refresh after the QuoteWerks refresh starts. The Windows account must be signed in and Docker must be running. The last successful Tracker import date appears in the dashboard.
+The script uses the current Windows user's Tracker links and opens the Access file and its recordsets read-only. It stages a single snapshot in PostgreSQL with records from the standard, Grainger, GSA, and roofing tables. It uses the Tracker file under the Windows user's app data by default. Use `-TrackerPath` for another installation. Failed imports leave the last successful snapshot available.
+
+Run `powershell.exe -NoProfile -File scripts/install-tracker-refresh.ps1` once from the signed-in Tracker account to install or update its Windows task. The task runs at 3:20 a.m. Pacific on the Pacific-time workstation, checks again every 15 minutes through the day, and also checks at sign-in. After a successful daily import, those checks skip the source. A laptop that was off catches up after Windows sign-in, Docker startup, and PostgreSQL readiness. Web and API containers can be stopped during import. Success and failure details are recorded in `%LOCALAPPDATA%\Aviate Analytics\tracker-refresh.log`.
+
+The dashboard flags missing imports and stale snapshots one hour after each source's scheduled start. Freshness uses the current Pacific date independently of the selected outcomes date.
 
 With a Tracker snapshot present, Analytics corroborates QuoteWerks order-type documents by normalized base file and purchase number, using the invoice to check the match. Repeating an invoice across known purchases or opportunities is permitted when Tracker supports each match. Tracker PO receipt dates set the reporting period. QuoteWerks supplies pretax amounts, profit, original ownership, Prepared By, and the transaction Sales Rep. Unmatched orders without a literal QuoteWerks Order status and conflicting matches stay in the source exceptions. A cancellation status or date excludes the affected purchase. P2 and later remain purchase activity. A Tracker quote marked Awarded without qualifying first-order evidence needs review. Dropped is separate from a timed-out loss and stays outside the win-rate denominator pending an agreed definition.
 
