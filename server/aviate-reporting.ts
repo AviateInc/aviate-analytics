@@ -4,6 +4,7 @@ import type {
     TrackerReport,
 } from "./tracker-reporting";
 import { snapshotStatus } from "./refresh-status";
+import { documentedOrderAdjustments } from "./order-adjustments";
 
 export type DateRange = { from: string; to: string };
 
@@ -754,6 +755,9 @@ export function buildAviateReport(
         evidenceUnavailable,
         diagnostics,
         exceptions,
+        documentedOrderAdjustments: management
+            ? documentedOrderAdjustments.filter((entry) => entry.documentedOn <= periods.asOf)
+            : [],
         cohort: cohortSummary,
         awards: awards.length,
         finance,

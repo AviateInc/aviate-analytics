@@ -354,6 +354,25 @@ test("a shared invoice can identify P1 by corroborated subtotal and receipt date
     assert.equal(differentDate.rows[1]?.trackerOrder?.kind, "review");
 });
 
+test("documented adjustments are limited to management and the selected outcomes date", () => {
+    const localPeriods = { ...periods, asOf: "2026-12-29" };
+    const report = buildAviateReport([], localPeriods, true, null);
+    const entries = report.documentedOrderAdjustments;
+    assert.equal(entries.length, 11);
+    assert.equal(
+        entries.find((entry) => entry.quoteWerksNumber === "8427-Q26329-01")?.trackerNumber,
+        "Q26239-01-P1",
+    );
+    assert.equal(entries.filter((entry) => entry.category === "Follow-on release").length, 4);
+    assert.equal(report.awards, 0);
+    assert.equal(report.finance.purchases, 0);
+
+    const staff = buildAviateReport([], localPeriods, false, null);
+    assert.deepEqual(staff.documentedOrderAdjustments, []);
+    const beforeReview = buildAviateReport([], { ...localPeriods, asOf: "2026-12-28" }, true, null);
+    assert.deepEqual(beforeReview.documentedOrderAdjustments, []);
+});
+
 test("KeepStock suffixes identify review leads without crediting purchases", () => {
     const release = document("7251-G26182-04-K24", {
         type: "ORDER",

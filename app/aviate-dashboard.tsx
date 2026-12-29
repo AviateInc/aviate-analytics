@@ -19,6 +19,7 @@ import {
 import type { AviateReport, DateRange, Outcome, ReportPeriods } from "../server/aviate-reporting";
 import { downloadCsv } from "./csv";
 import { quoteRegisterCsv, sourceExceptionsCsv } from "./dashboard-csv";
+import OrderAdjustments from "./order-adjustments";
 import SpecialistPerformance from "./specialist-performance";
 import ThemeToggle from "./theme-toggle";
 
@@ -958,6 +959,11 @@ export default function AviateDashboard({
                             />
                         </>
                     )}
+                    {view === "Data quality" &&
+                        managementAccess &&
+                        !!report.documentedOrderAdjustments?.length && (
+                            <OrderAdjustments rows={report.documentedOrderAdjustments} />
+                        )}
                     {view === "Data quality" && (
                         <section className="card source-page">
                             <div className="card-heading">

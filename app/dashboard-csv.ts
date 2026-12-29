@@ -76,6 +76,26 @@ export function sourceExceptionsCsv(exceptions: AviateReport["exceptions"], asOf
     };
 }
 
+export function orderAdjustmentsCsv(rows: AviateReport["documentedOrderAdjustments"]) {
+    return {
+        filename: "aviate-documented-order-adjustments.csv",
+        ...csvTable(
+            [
+                ["Aviate File", (row) => row.file],
+                ["Adjustment Type", (row) => row.category],
+                ["Recorded Date", (row) => row.documentedOn],
+                ["QuoteWerks Document", (row) => row.quoteWerksNumber],
+                ["QuoteWerks Document ID", (row) => row.quoteWerksId],
+                ["Tracker Purchase", (row) => row.trackerNumber],
+                ["Tracker Record ID", (row) => row.trackerId],
+                ["Documented Adjustment", (row) => row.adjustment],
+                ["Supporting Evidence", (row) => row.evidence],
+            ],
+            rows,
+        ),
+    };
+}
+
 export function basicQuotesCsv(quotes: Opportunity[], live: boolean) {
     const columns: CsvColumn<Opportunity>[] = [
         ["Quote Number", (quote) => quote.quoteNo],

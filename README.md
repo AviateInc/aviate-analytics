@@ -125,6 +125,8 @@ Tracker can recover a short numeric invoice prefix when the zero-padded invoice,
 
 Under **Data quality**, management can search and export the complete exception register with the source, source date, status and reason. An unmatched Tracker order can show a possible QuoteWerks counterpart on a different file when there is one active QuoteWerks order with the same invoice and positive pretax subtotal within 14 days. Orders with a confirmed Tracker match are excluded from suggestions. The suggestion leaves both source records unresolved until the file relationship is verified.
 
+**Documented order adjustments** in Data quality records source-backed corrections for Intake and QA. Management and admins can search by file, invoice, or evidence and export the matching entries. The register keeps the original QuoteWerks and Tracker references. Entries are documentation only and do not edit source records or change reporting totals. Historical reports retain the entries available when each report was archived.
+
 An unmatched Grainger Tracker purchase can also show a KeepStock order as a review suggestion when the base file, invoice, and purchase number agree and the dates are within 14 days. The QuoteWerks document keeps its original `K` suffix. A suggestion does not credit an award or purchase.
 
 Matched orders with different nonzero pretax subtotals are also listed in the exception register. An amount discrepancy leaves the confirmed award intact and retains the QuoteWerks value in the financial totals. Management can see both source amounts in the register and CSV.
