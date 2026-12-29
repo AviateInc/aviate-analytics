@@ -1,3 +1,6 @@
+import { currentAccount } from "../../../server/auth/session";
+import { highestRole } from "../../../server/auth/roles";
+
 export async function GET(request: Request) {
     if (!process.env.API_URL || !process.env.API_TOKEN) {
         return Response.json({ error: "Analytics API not configured" }, { status: 503 });
@@ -21,12 +24,19 @@ export async function GET(request: Request) {
     }
 
     try {
-        const headers = new Headers({ Authorization: `Bearer ${process.env.API_TOKEN}` });
-        const management = request.headers.get("x-analytics-management");
-
-        if (management) {
-            headers.set("X-Analytics-Management", management);
+        const account = await currentAccount();
+        const role = account && highestRole(account.roles);
+        if (!role) {
+            return Response.json(
+                { error: "Sign in to view analytics" },
+                { status: 401, headers: { "Cache-Control": "no-store" } },
+            );
         }
+
+        const headers = new Headers({
+            Authorization: `Bearer ${process.env.API_TOKEN}`,
+            "X-Analytics-Role": role,
+        });
 
         const result = await fetch(url, {
             headers,

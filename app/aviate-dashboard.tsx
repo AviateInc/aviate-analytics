@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import {
     Activity,
@@ -117,19 +118,23 @@ function DateFields({
     );
 }
 
-export default function AviateDashboard({ initial }: { initial: AviateReport }) {
+export default function AviateDashboard({
+    initial,
+    initialArchiveDates,
+}: {
+    initial: AviateReport;
+    initialArchiveDates: string[];
+}) {
     const [view, setView] = useState<(typeof destinations)[number]["name"]>("Overview");
     const [report, setReport] = useState(initial);
     const [periods, setPeriods] = useState(initial.periods);
-    const [credential, setCredential] = useState("");
-    const [secret, setSecret] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
     const [exceptionSearch, setExceptionSearch] = useState("");
     const [outcome, setOutcome] = useState<Outcome | "all">("all");
     const [limit, setLimit] = useState(100);
-    const [archiveDates, setArchiveDates] = useState<string[]>([]);
+    const [archiveDates, setArchiveDates] = useState<string[]>(initialArchiveDates);
     const [archive, setArchive] = useState<{ day: string; capturedAt: string } | null>(null);
     const [livePeriods, setLivePeriods] = useState(initial.periods);
 
@@ -165,7 +170,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
         },
     ].filter(({ status }) => status && status.state !== "current");
     const exceptionQuery = exceptionSearch.trim().toLowerCase();
-    const managementUnlocked = Boolean(credential && report.staff);
+    const managementAccess = report.staff !== null;
     const matchingExceptions = exceptionQuery
         ? report.exceptions.filter((row) =>
               [
@@ -173,7 +178,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                   row.number,
                   row.status,
                   row.reason,
-                  managementUnlocked ? (row.relatedDocument ?? "") : "",
+                  managementAccess ? (row.relatedDocument ?? "") : "",
               ].some((value) => value.toLowerCase().includes(exceptionQuery)),
           )
         : report.exceptions;
@@ -189,7 +194,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
             ? null
             : report.finance.orderValue / report.cohort.quotedValue;
 
-    async function load(next: ReportPeriods, access = credential, snapshot?: string) {
+    async function load(next: ReportPeriods, snapshot?: string) {
         setBusy(true);
         setError("");
 
@@ -207,10 +212,15 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
 
         try {
             const response = await fetch("/api/analytics?" + query, {
-                headers: access ? { "X-Analytics-Management": access } : {},
                 cache: "no-store",
             });
 
+            if (response.status === 401 || response.status === 403) {
+                window.location.replace(
+                    new URL(response.status === 401 ? "/sign-in" : "/", window.location.origin),
+                );
+                return;
+            }
             if (!response.ok) {
                 throw new Error((await response.json()).error || "Could not load reporting data");
             }
@@ -231,10 +241,8 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                 setLivePeriods(result.reporting.periods);
             }
             setLimit(100);
-            return true;
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : "Could not load reporting data");
-            return false;
         } finally {
             setBusy(false);
         }
@@ -243,53 +251,6 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     function apply(e: FormEvent) {
         e.preventDefault();
         void load(view === "Open workload" ? { ...report.periods, asOf: periods.asOf } : periods);
-    }
-
-    async function unlock(e: FormEvent) {
-        e.preventDefault();
-        if (await load(report.periods, secret)) {
-            setCredential(secret);
-            setSecret("");
-        }
-    }
-
-    function lock() {
-        setCredential("");
-        setSecret("");
-        setArchiveDates([]);
-        setArchive(null);
-        setReport(initial);
-        void load(livePeriods, "");
-    }
-
-    function accessPanel(description: string) {
-        return (
-            <section className="card">
-                <div className="card-heading">
-                    <div>
-                        <h2>Management access</h2>
-                        <p>{description}</p>
-                    </div>
-                </div>
-
-                <form className="management-form" onSubmit={unlock}>
-                    <label>
-                        Management key
-                        <input
-                            type="password"
-                            autoComplete="off"
-                            required
-                            value={secret}
-                            onChange={(e) => setSecret(e.target.value)}
-                        />
-                    </label>
-
-                    <button className="primary" disabled={busy}>
-                        Unlock reports
-                    </button>
-                </form>
-            </section>
-        );
     }
 
     function exportQuotes() {
@@ -316,20 +277,26 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                 <div className="nav-label">REPORTS</div>
 
                 <nav aria-label="Reporting navigation">
-                    {destinations.map(({ name, icon: Icon }) => (
-                        <button
-                            key={name}
-                            className={view === name ? "nav active" : "nav"}
-                            aria-current={view === name ? "page" : undefined}
-                            onClick={() => {
-                                setView(name);
-                                setError("");
-                            }}
-                        >
-                            <Icon size={18} />
-                            {name}
-                        </button>
-                    ))}
+                    {destinations
+                        .filter(
+                            ({ name }) =>
+                                managementAccess ||
+                                (name !== "Management" && name !== "Specialists"),
+                        )
+                        .map(({ name, icon: Icon }) => (
+                            <button
+                                key={name}
+                                className={view === name ? "nav active" : "nav"}
+                                aria-current={view === name ? "page" : undefined}
+                                onClick={() => {
+                                    setView(name);
+                                    setError("");
+                                }}
+                            >
+                                <Icon size={18} />
+                                {name}
+                            </button>
+                        ))}
                 </nav>
 
                 <div className="side-bottom">
@@ -361,6 +328,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             QuoteWerks data
                         </span>
 
+                        <Link className="secondary account-link" href="/account">
+                            Account
+                        </Link>
                         <ThemeToggle />
 
                         <button
@@ -806,7 +776,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         <OpenWorkload
                             rows={report.agedOpenWorkload}
                             asOf={report.periods.asOf}
-                            management={managementUnlocked}
+                            management={managementAccess}
                         />
                     )}
 
@@ -843,7 +813,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                         <strong>{bpa.base}</strong> {bpa.agency} ·{" "}
                                         {count(bpa.purchases)} purchases ·{" "}
                                         {currency(bpa.orderValue)} · {currency(bpa.profit)} profit
-                                        {managementUnlocked && (
+                                        {managementAccess && (
                                             <>
                                                 {" "}
                                                 · Original Contract Specialist{" "}
@@ -862,7 +832,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                     <th>Order value</th>
                                                     <th>Profit</th>
                                                     <th>First award</th>
-                                                    {managementUnlocked && (
+                                                    {managementAccess && (
                                                         <th>Purchase Sales Rep</th>
                                                     )}
                                                 </tr>
@@ -888,7 +858,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                         <td>{currency(row.value)}</td>
                                                         <td>{currency(row.profit)}</td>
                                                         <td>{row.isAward ? "Yes" : "—"}</td>
-                                                        {managementUnlocked && (
+                                                        {managementAccess && (
                                                             <td>
                                                                 {"rep" in row
                                                                     ? String(row.rep)
@@ -905,117 +875,89 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         </section>
                     )}
 
-                    {view === "Specialists" &&
-                        (!credential || !report.staff ? (
-                            accessPanel(
-                                "Enter the management key to compare specialists and review individual performance.",
-                            )
-                        ) : (
-                            <>
-                                <button
-                                    className="secondary show-quotes"
-                                    onClick={lock}
-                                    disabled={busy}
-                                >
-                                    Lock management reports
-                                </button>
+                    {view === "Specialists" && report.staff && (
+                        <SpecialistPerformance
+                            specialists={report.staff.specialists}
+                            quotes={report.quotes}
+                            periods={report.periods}
+                            evidenceUnavailable={unavailable}
+                        />
+                    )}
 
-                                <SpecialistPerformance
-                                    specialists={report.staff.specialists}
-                                    quotes={report.quotes}
-                                    periods={report.periods}
-                                    evidenceUnavailable={unavailable}
-                                />
-                            </>
-                        ))}
-
-                    {view === "Management" &&
-                        (!credential || !report.staff ? (
-                            accessPanel(
-                                "Specialist, intake and contact details require a management key.",
-                            )
-                        ) : (
-                            <>
-                                <button
-                                    className="secondary show-quotes"
-                                    onClick={lock}
-                                    disabled={busy}
-                                >
-                                    Lock management reports
-                                </button>
-                                <section className="card">
-                                    <div className="card-heading">
-                                        <div>
-                                            <h2>Historical reports</h2>
-                                            <p>
-                                                Daily reports retain the totals and periods captured
-                                                after both sources refreshed.
-                                            </p>
-                                        </div>
+                    {view === "Management" && report.staff && (
+                        <>
+                            <section className="card">
+                                <div className="card-heading">
+                                    <div>
+                                        <h2>Historical reports</h2>
+                                        <p>
+                                            Daily reports retain the totals and periods captured
+                                            after both sources refreshed.
+                                        </p>
                                     </div>
-                                    {archiveDates.length ? (
-                                        <div className="table-filters">
-                                            <select
-                                                aria-label="Report snapshot"
-                                                value={archive?.day ?? ""}
-                                                disabled={busy}
-                                                onChange={(event) =>
-                                                    void load(
-                                                        livePeriods,
-                                                        credential,
-                                                        event.target.value || undefined,
-                                                    )
-                                                }
-                                            >
-                                                <option value="">Live report</option>
-                                                {archiveDates.map((day) => (
-                                                    <option key={day} value={day}>
-                                                        {day}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                    ) : (
-                                        <p>No daily reports have been archived yet.</p>
-                                    )}
-                                </section>
-                                <section className="card table-card">
-                                    <div className="card-heading">
-                                        <div>
-                                            <h2>Intake by Prepared By</h2>
-                                            <p>Attribution from the original quote.</p>
-                                        </div>
+                                </div>
+                                {archiveDates.length ? (
+                                    <div className="table-filters">
+                                        <select
+                                            aria-label="Report snapshot"
+                                            value={archive?.day ?? ""}
+                                            disabled={busy}
+                                            onChange={(event) =>
+                                                void load(
+                                                    livePeriods,
+                                                    event.target.value || undefined,
+                                                )
+                                            }
+                                        >
+                                            <option value="">Live report</option>
+                                            {archiveDates.map((day) => (
+                                                <option key={day} value={day}>
+                                                    {day}
+                                                </option>
+                                            ))}
+                                        </select>
                                     </div>
-                                    <div className="table-scroll">
-                                        <table>
-                                            <thead>
-                                                <tr>
-                                                    <th>Prepared By</th>
-                                                    <th>Opportunities</th>
-                                                    <th>Approved / submitted</th>
-                                                    <th>Cohort awards</th>
+                                ) : (
+                                    <p>No daily reports have been archived yet.</p>
+                                )}
+                            </section>
+                            <section className="card table-card">
+                                <div className="card-heading">
+                                    <div>
+                                        <h2>Intake by Prepared By</h2>
+                                        <p>Attribution from the original quote.</p>
+                                    </div>
+                                </div>
+                                <div className="table-scroll">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>Prepared By</th>
+                                                <th>Opportunities</th>
+                                                <th>Approved / submitted</th>
+                                                <th>Cohort awards</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {report.staff.intake.map((row) => (
+                                                <tr key={row.name}>
+                                                    <th scope="row">{row.name}</th>
+                                                    <td>{count(row.total)}</td>
+                                                    <td>{count(row.counts.approved)}</td>
+                                                    <td>{orderCount(row.counts.awarded)}</td>
                                                 </tr>
-                                            </thead>
-                                            <tbody>
-                                                {report.staff.intake.map((row) => (
-                                                    <tr key={row.name}>
-                                                        <th scope="row">{row.name}</th>
-                                                        <td>{count(row.total)}</td>
-                                                        <td>{count(row.counts.approved)}</td>
-                                                        <td>{orderCount(row.counts.awarded)}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </section>
-                                <BreakdownTable
-                                    title="Customer contact performance"
-                                    rows={report.contacts}
-                                    unavailable={unavailable}
-                                />
-                            </>
-                        ))}
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
+                            <BreakdownTable
+                                title="Customer contact performance"
+                                rows={report.contacts}
+                                unavailable={unavailable}
+                            />
+                        </>
+                    )}
                     {view === "Data quality" && (
                         <section className="card source-page">
                             <div className="card-heading">
@@ -1138,7 +1080,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                             {report.exceptions.length > 0 && (
                                 <details>
                                     <summary>
-                                        {managementUnlocked ? "Review register" : "Review examples"}
+                                        {managementAccess ? "Review register" : "Review examples"}
                                     </summary>
                                     <div className="table-filters">
                                         <input
@@ -1149,7 +1091,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                 setExceptionSearch(event.target.value)
                                             }
                                         />
-                                        {managementUnlocked ? (
+                                        {managementAccess ? (
                                             <button
                                                 className="secondary"
                                                 disabled={!matchingExceptions.length}
@@ -1167,14 +1109,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                             >
                                                 <ArrowDownToLine size={16} /> Export matching CSV
                                             </button>
-                                        ) : (
-                                            <button
-                                                className="secondary"
-                                                onClick={() => setView("Management")}
-                                            >
-                                                Unlock full register
-                                            </button>
-                                        )}
+                                        ) : null}
                                     </div>
                                     <p>
                                         Showing {count(Math.min(matchingExceptions.length, 100))} of{" "}
@@ -1190,7 +1125,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                     <th>Source date</th>
                                                     <th>Source status</th>
                                                     <th>Issue</th>
-                                                    {managementUnlocked && (
+                                                    {managementAccess && (
                                                         <th>Possible QuoteWerks order</th>
                                                     )}
                                                 </tr>
@@ -1213,23 +1148,21 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                         <td>{row.status || "—"}</td>
                                                         <td>
                                                             {row.reason}
-                                                            {managementUnlocked &&
-                                                                row.subtotals && (
-                                                                    <>
-                                                                        <br />
-                                                                        QuoteWerks{" "}
-                                                                        {currency(
-                                                                            row.subtotals
-                                                                                .quoteWerks,
-                                                                        )}{" "}
-                                                                        · Tracker{" "}
-                                                                        {currency(
-                                                                            row.subtotals.tracker,
-                                                                        )}
-                                                                    </>
-                                                                )}
+                                                            {managementAccess && row.subtotals && (
+                                                                <>
+                                                                    <br />
+                                                                    QuoteWerks{" "}
+                                                                    {currency(
+                                                                        row.subtotals.quoteWerks,
+                                                                    )}{" "}
+                                                                    · Tracker{" "}
+                                                                    {currency(
+                                                                        row.subtotals.tracker,
+                                                                    )}
+                                                                </>
+                                                            )}
                                                         </td>
-                                                        {managementUnlocked && (
+                                                        {managementAccess && (
                                                             <td>{row.relatedDocument || "—"}</td>
                                                         )}
                                                     </tr>

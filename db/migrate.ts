@@ -13,6 +13,41 @@ try {
         captured_at timestamptz NOT NULL,
         report bytea NOT NULL
       )`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS app_users (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        issuer text NOT NULL,
+        subject text NOT NULL,
+        email text NOT NULL,
+        display_name text NOT NULL,
+        email_verified boolean NOT NULL DEFAULT false,
+        disabled_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (issuer, subject)
+    );
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+        token_hash text PRIMARY KEY,
+        user_id uuid NOT NULL REFERENCES app_users(id),
+        encrypted_tokens text NOT NULL,
+        roles text[] NOT NULL DEFAULT '{}',
+        oidc_sid text,
+        token_expires_at timestamptz NOT NULL,
+        expires_at timestamptz NOT NULL,
+        last_seen_at timestamptz NOT NULL DEFAULT now(),
+        created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS auth_sessions_provider_sid ON auth_sessions(oidc_sid) WHERE oidc_sid IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS auth_logout_events (
+        issuer text NOT NULL,
+        jti text NOT NULL,
+        issued_at timestamptz NOT NULL,
+        expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes',
+        received_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (issuer, jti)
+    );
+    CREATE INDEX IF NOT EXISTS auth_logout_events_expiry ON auth_logout_events(expires_at);`);
     console.log("Analytics schemas ready");
 } finally {
     await pool.end();

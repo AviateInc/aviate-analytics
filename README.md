@@ -1,16 +1,33 @@
 # Aviate Analytics
 
-Internal sales and contracting analytics for Aviate Enterprises, Inc. The local dashboard can display synthetic fixtures or an imported QuoteWerks Desktop snapshot in PostgreSQL. Do not expose this build to the office network or use it for employee evaluation.
+Internal sales and contracting analytics for Aviate Enterprises, Inc. The dashboard can display synthetic fixtures or an imported QuoteWerks Desktop snapshot in PostgreSQL. The local Compose stack binds the dashboard and Keycloak to this workstation.
 
 ## Start locally (Docker Desktop or Docker Engine with Compose)
 
 ```powershell
 Copy-Item .env.example .env
 # Edit .env: assign a strong local PostgreSQL password and API token (24+ characters).
+npm run auth:setup
 docker compose up --build
 ```
 
-Open http://localhost:3000. Compose starts PostgreSQL, Redis, runs the migration and demo fixture import, then starts the separate Node.js API and Next.js web service. Only the web service is published, bound to localhost. No live source is contacted. Run `docker compose down` to stop (the PostgreSQL volume is retained).
+Open http://127.0.0.1:3000. The Analytics Keycloak realm runs on http://127.0.0.1:8081 and stores credentials in its own PostgreSQL database. The app API and its databases stay on the Docker network. In demo mode the app uses synthetic records. `docker compose down` stops the services and preserves the named volumes.
+
+### Internal accounts and MFA
+
+This uses Aviate Supply’s Keycloak sign-in and MFA configuration with a separate `aviate-analytics` realm and `aviate-analytics-web` client. The Aviate Analytics theme covers sign-in, verification, MFA, account and administration screens. In the local Keycloak Admin Console, a designated identity operator creates employees’ accounts, verifies their work email, and assigns a client role. The local bootstrap operator credentials are in the ignored `.env` file. Account registration is disabled.
+
+| Client role | Access |
+| --- | --- |
+| `staff` | Company totals, quote register and CSV, open workload, order activity, agencies, BPA purchases, and Data quality examples. |
+| `management` | Staff access plus specialist and intake reports, restricted identities, historical reports, and the full exception register and CSV. |
+| `admin` | Management access plus the Administration account and session directory. Provider role assignment and device recovery stay with authorized Keycloak operators. |
+
+First-time sign-in uses a password and requires a six-digit authenticator code. In Microsoft Authenticator choose **Other account** and scan the Keycloak QR code. Subsequent logins require a current code. Employees can open **Account → Manage security settings** to manage their devices. Keycloak accepts compatible TOTP apps. The setup uses one-time codes. Push approvals would require Microsoft Entra integration. [Microsoft Authenticator setup](https://support.microsoft.com/en-us/authenticator/how-to-add-your-accounts-to-microsoft-authenticator)
+
+Analytics follows Supply’s OIDC authorization-code flow with S256 PKCE, state, nonce and signed token verification. Browser sessions use opaque HttpOnly cookies. PostgreSQL stores hashed session IDs and encrypted provider tokens. Sessions expire after 30 minutes idle or eight hours total. Client role changes are picked up on token refresh. Keycloak session revocation also signs the user out of Analytics through back-channel logout. Run `docker compose exec -T web npm run auth:cleanup` periodically to purge expired sessions and logout receipts.
+
+For an office deployment, use approved internal HTTPS origins and a managed Keycloak configuration with reviewed account provisioning, recovery and SMTP settings. Keep role assignment and user verification with approved operators. The Compose stack uses Keycloak’s local development configuration and loopback-only bindings. [Keycloak server administration](https://www.keycloak.org/docs/latest/server_admin/index.html)
 
 ## Developer checks
 
@@ -20,6 +37,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run test:keycloak # With the local Compose stack running
 ```
 
 ## Architecture
@@ -29,7 +47,7 @@ npm run build
 - `db/` — Drizzle schema, PostgreSQL connection and initial migration.
 - `tests/` — tests for win rate and quote-date cohort reconciliation.
 
-The API uses a server-to-server bearer token. Redis caches demo date-range summaries for five minutes and falls back to PostgreSQL on errors.
+The web service checks a Keycloak-backed session on every analytics request, derives the role server-side, and forwards it with the existing server-to-server bearer token. Redis caches demo date-range summaries for five minutes and falls back to PostgreSQL on errors.
 
 ## Light and dark mode
 
@@ -71,7 +89,7 @@ Set `DATA_MODE=quotewerks` in the ignored Compose `.env` after an import and run
 - **Creation-cohort win rate** divides awards tied to dated quote opportunities by eligible quote opportunities, including open and approved opportunities. Sources Sought, withdrawn and review records are excluded. The three date ranges independently select cohorts, awards and purchases. The optional outcomes date cuts off future-dated source events. Current statuses come from the snapshot, so historical reports lack a full history of status changes.
 - **Financial results** use `SubTotal` before tax and the recorded `ProfitAmount`, in USD. Margin uses orders with positive known subtotals and known profit. Weighted margin uses total profit over total subtotal for that subset. Simple average margin gives each included order equal weight. These figures measure QuoteWerks order activity. Accounting recognition and additional cost reconciliation remain separate.
 
-Company totals, quote records and agency summaries are available in the local app. Specialist reporting, intake and named customer contacts require `ANALYTICS_MANAGEMENT_TOKEN`, a separate secret of at least 24 characters stored in the ignored `.env`. Enter it in **Specialists** or **Management** to unlock those reports for the current page. This is a local role gate. An office-wide rollout requires individual identities and an approved management access group.
+Company totals, quote records and agency summaries are available to signed-in staff. Specialist reporting, intake and named customer contacts require the `management` or `admin` Keycloak client role.
 
 In **Specialists**, compare Sales Reps across the selected periods or choose one rep to see monthly metrics and their quote register. Original Sales Rep owns opportunity and win credit. Latest active quote Sales Rep owns current assignment and workload. The source-open aging measure can include a timed-out statistical loss that QuoteWerks still marks open. Purchase value, profit and margin follow the Sales Rep on each qualifying order. Individual rows distinguish dollars from their own opportunities, other specialists' opportunities and opportunities with an unknown original owner.
 

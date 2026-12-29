@@ -251,6 +251,28 @@ main {
 .primary:hover {
     background: #274c61;
 }
+.account-link {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+.auth-page {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+}
+.auth-panel {
+    width: min(100%, 500px);
+}
+.auth-brand {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.auth-brand img {
+    object-fit: contain;
+}
 .notice {
     display: flex;
     align-items: center;

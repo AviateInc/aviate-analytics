@@ -3,12 +3,12 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db, pool } from "../db/client";
 import { opportunities } from "../db/schema";
-import { buildAnalytics } from "./analytics";
+import { buildAnalytics, type Analytics } from "./analytics";
 import { loadQuoteWerksAnalytics } from "./quotewerks-analytics";
 import { listReportArchive, readArchivedReport } from "./report-archive";
 import { cacheGet, cacheSet } from "./cache";
+import { hasPermission, isAnalyticsRole } from "./auth/roles";
 const token = process.env.API_TOKEN;
-const managementToken = process.env.ANALYTICS_MANAGEMENT_TOKEN;
 const mode = process.env.DATA_MODE;
 if ((mode !== "demo" && mode !== "quotewerks") || !token || token.length < 24) {
     throw new Error(
@@ -47,6 +47,11 @@ const server = createServer(async (req, res) => {
         if (url.pathname !== "/api/v1/analytics") {
             return send(404, { error: "Not found" });
         }
+        const role = req.headers["x-analytics-role"];
+        if (!isAnalyticsRole(role)) {
+            return send(403, { error: "Analytics role required" });
+        }
+        const management = hasPermission([role], "management:read");
         const range = readRange(url.searchParams, "from", "to");
         if (range === null) {
             return send(400, { error: "Invalid creation date range" });
@@ -64,21 +69,6 @@ const server = createServer(async (req, res) => {
                     error: "Invalid award period, purchase period or outcomes date",
                 });
             }
-            const supplied = req.headers["x-analytics-management"];
-            let management = false;
-            if (typeof supplied === "string" && supplied.length) {
-                const provided = Buffer.from(supplied);
-                const allowed = Buffer.from(managementToken ?? "");
-                if (
-                    allowed.length < 24 ||
-                    provided.length !== allowed.length ||
-                    !timingSafeEqual(provided, allowed)
-                ) {
-                    return send(403, { error: "Management access denied" });
-                }
-                management = true;
-            }
-
             const snapshot = url.searchParams.get("snapshot");
             if (snapshot !== null) {
                 if (!management) {
@@ -107,12 +97,22 @@ const server = createServer(async (req, res) => {
         const { from, to } = range ?? { from: "2026-07-01", to: "2026-12-31" };
         const key = `aviate:demo:v2:analytics:${from}:${to}`;
         const cached = await cacheGet(key);
-        if (cached) {
-            return send(200, JSON.parse(cached));
+        const data: Analytics = cached
+            ? JSON.parse(cached)
+            : buildAnalytics(await db.select().from(opportunities), from, to);
+        if (!cached) {
+            await cacheSet(key, JSON.stringify(data));
         }
-        const data = buildAnalytics(await db.select().from(opportunities), from, to);
-        await cacheSet(key, JSON.stringify(data));
-        return send(200, data);
+        return send(
+            200,
+            management
+                ? data
+                : {
+                      ...data,
+                      specialists: [],
+                      quotes: data.quotes.map((quote) => ({ ...quote, specialist: "Restricted" })),
+                  },
+        );
     } catch (error) {
         console.error("Request failed", error instanceof Error ? error.message : "unknown");
         return send(503, { error: "Analytics temporarily unavailable" });

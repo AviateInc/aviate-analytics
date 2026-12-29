@@ -1,0 +1,17 @@
+:root {
+    --aviate-navy: #142b3b;
+    --aviate-gold: #d4af37;
+}
+
+.pf-v6-c-masthead,
+.pf-v5-c-masthead {
+    background-color: var(--aviate-navy);
+    border-block-end: 2px solid var(--aviate-gold);
+}
+
+.pf-v6-c-masthead img,
+.pf-v5-c-masthead img {
+    block-size: 38px;
+    inline-size: auto;
+    object-fit: contain;
+}
