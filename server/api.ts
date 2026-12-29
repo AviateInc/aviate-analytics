@@ -5,6 +5,7 @@ import { db, pool } from "../db/client";
 import { opportunities } from "../db/schema";
 import { buildAnalytics } from "./analytics";
 import { loadQuoteWerksAnalytics } from "./quotewerks-analytics";
+import { listReportArchive, readArchivedReport } from "./report-archive";
 import { cacheGet, cacheSet } from "./cache";
 const token = process.env.API_TOKEN;
 const managementToken = process.env.ANALYTICS_MANAGEMENT_TOKEN;
@@ -77,13 +78,31 @@ const server = createServer(async (req, res) => {
                 }
                 management = true;
             }
-            return send(
-                200,
-                await loadQuoteWerksAnalytics(
-                    { cohort: range, awards, purchases, asOf },
-                    management,
-                ),
-            );
+
+            const snapshot = url.searchParams.get("snapshot");
+            if (snapshot !== null) {
+                if (!management) {
+                    return send(403, { error: "Management access required" });
+                }
+                if (!z.iso.date().safeParse(snapshot).success) {
+                    return send(400, { error: "Invalid archived report date" });
+                }
+
+                const [report, archiveDates] = await Promise.all([
+                    readArchivedReport(snapshot),
+                    listReportArchive(),
+                ]);
+                if (!report) {
+                    return send(404, { error: "No report was archived for this date" });
+                }
+                return send(200, { ...report, archiveDates });
+            }
+
+            const [analytics, archiveDates] = await Promise.all([
+                loadQuoteWerksAnalytics({ cohort: range, awards, purchases, asOf }, management),
+                management ? listReportArchive() : undefined,
+            ]);
+            return send(200, { ...analytics, ...(archiveDates ? { archiveDates } : {}) });
         }
         const { from, to } = range ?? { from: "2026-07-01", to: "2026-12-31" };
         const key = `aviate:demo:v2:analytics:${from}:${to}`;

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pool } from "../../db/client";
 import { dailyRefreshMinute, pacificClock } from "../refresh-status";
+import { archiveDailyReport } from "../report-archive";
 
 const checkInterval = 60_000;
 const importRetryInterval = 15 * checkInterval;
@@ -26,6 +27,8 @@ function refresh() {
 let completedDay = "";
 let nextImportAttempt = 0;
 let lastDatabaseWarning = 0;
+let archivedDay = "";
+let nextArchiveCheck = 0;
 console.log("QuoteWerks nightly refresh enabled for 03:00 Pacific time.");
 
 for (;;) {
@@ -61,6 +64,23 @@ for (;;) {
                 lastDatabaseWarning = now.getTime();
                 console.error(
                     "PostgreSQL is unavailable for the QuoteWerks refresh. Waiting for it to recover.",
+                );
+            }
+        }
+    }
+
+    if (completedDay === day && archivedDay !== day && now.getTime() >= nextArchiveCheck) {
+        nextArchiveCheck = now.getTime() + importRetryInterval;
+        try {
+            if (await archiveDailyReport(day)) {
+                archivedDay = day;
+                console.log(`Daily analytics archive available for ${day}.`);
+            }
+        } catch (error) {
+            const code = error instanceof Error && "code" in error ? error.code : null;
+            if (code !== "42P01" && code !== "3F000") {
+                console.error(
+                    "Daily analytics archive could not be saved. Retrying in 15 minutes.",
                 );
             }
         }

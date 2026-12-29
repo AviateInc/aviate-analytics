@@ -142,11 +142,100 @@ test("Tracker reconciles each BPA purchase independently when invoice numbers re
         "Submitted",
     );
     assert.equal(report.quotes.find((quote) => quote.base === "F26182-04")?.outcome, "expired");
-    assert.equal(report.cohort.counts.dropped, 1);
+    assert.equal(report.cohort.counts.dead, 1);
     assert.equal(
         report.staff?.specialists.find((row) => row.name === "Follow-on rep")?.orderValue,
         1_000_000,
     );
+});
+
+test("a matched Tracker subtotal mismatch stays in the register without changing award credit", () => {
+    const { rows, tracker } = reconcileTracker(
+        [
+            document("Q26182-04"),
+            document("8430-Q26182-04", {
+                type: "ORDER",
+                status: "Orange",
+                date: "2026-08-05",
+                subtotal: 153_377,
+            }),
+        ],
+        {
+            imported_at: new Date("2026-08-06T12:00:00Z"),
+            quotes: [],
+            orders: [
+                {
+                    id: "1",
+                    channel: "standard",
+                    number: "Q26182-04-P1",
+                    quoteNumber: "Q26182-04",
+                    invoice: "8430",
+                    status: "Active",
+                    workflow: "Awarded",
+                    received: "2026-08-05",
+                    cancelled: "",
+                    subtotalCents: 702_919,
+                },
+            ],
+        },
+        periods.asOf,
+    );
+
+    const report = buildAviateReport(rows, periods, true, null, tracker);
+    assert.equal(report.awards, 1);
+    assert.equal(report.finance.orderValue, 153_377);
+    assert.equal(report.diagnostics.trackerSubtotalMismatches, 1);
+    assert.deepEqual(report.exceptions[0]?.subtotals, { quoteWerks: 153_377, tracker: 702_919 });
+
+    const publicReport = buildAviateReport(rows, periods, false, null, tracker);
+    assert.equal(publicReport.diagnostics.trackerSubtotalMismatches, 1);
+    assert.ok(publicReport.exceptions.length > 0);
+    assert.equal("subtotals" in publicReport.exceptions[0], false);
+});
+
+test("Tracker Dropped is a dead loss while a qualifying order still establishes an award", () => {
+    const dropped = {
+        status: " Dropped ",
+        color: "Yellow",
+        sourcesSought: "",
+        received: "2026-07-01",
+    };
+    const snapshot: TrackerSnapshot = {
+        imported_at: new Date("2026-12-29T11:20:00Z"),
+        quotes: [
+            { ...dropped, id: "1", number: "F26182-01" },
+            { ...dropped, id: "2", number: "F26182-02", color: "Purple", sourcesSought: "Yes" },
+            { ...dropped, id: "3", number: "F26182-03" },
+            { ...dropped, id: "4", number: "F26182-04", status: "Sourced", color: "Purple" },
+        ],
+        orders: [],
+    };
+    const { rows, tracker } = reconcileTracker(
+        [
+            document("F26182-01", { status: "Yellow" }),
+            document("F26182-02", { status: "Purple" }),
+            document("F26182-03"),
+            document("F26182-04", { status: "Purple" }),
+            document("8100-F26182-03", { type: "ORDER", status: "Order", date: "2026-07-02" }),
+        ],
+        snapshot,
+        periods.asOf,
+    );
+    const report = buildAviateReport(rows, periods, true, null, tracker);
+    const byFile = new Map(report.quotes.map((quote) => [quote.base, quote]));
+
+    assert.equal(byFile.get("F26182-01")?.docStatus, "Dead");
+    assert.equal(byFile.get("F26182-01")?.trackerStatus, "Dropped");
+    assert.equal(byFile.get("F26182-02")?.docStatus, "Dead");
+    assert.equal(byFile.get("F26182-03")?.docStatus, "Order");
+    assert.equal(byFile.get("F26182-04")?.docStatus, "Sources Sought");
+    assert.equal(report.agedOpenWorkload.length, 0);
+    assert.equal(report.cohort.counts.dead, 2);
+    assert.equal(report.cohort.losses, 2);
+    assert.equal(report.cohort.winRate, 1 / 3);
+    assert.equal(report.cohort.decidedWinRate, 1 / 3);
+    assert.equal(report.staff?.specialists[0].losses, 2);
+    assert.equal(report.staff?.specialists[0].monthly[0].losses, 2);
 });
 
 test("Tracker recovers legacy invoices and unnumbered purchases only with corroborating records", () => {
@@ -301,6 +390,27 @@ test("a matching invoice and subtotal on different files is a management review 
     assert.equal(report.finance.purchases, 0);
     const publicData = reconcileTracker(rows, snapshot, periods.asOf);
     assert.equal(publicData.tracker.exceptions[0]?.relatedDocument, null);
+
+    const correctlyLinked = reconcileTracker(
+        rows,
+        {
+            ...snapshot,
+            orders: [
+                ...snapshot.orders,
+                {
+                    ...snapshot.orders[0],
+                    id: "correct-8115",
+                    quoteNumber: "Q26175-04",
+                    number: "Q26175-04-P1",
+                },
+            ],
+        },
+        periods.asOf,
+        true,
+    );
+    assert.equal(correctlyLinked.rows[0]?.trackerOrder?.kind, "confirmed");
+    assert.equal(correctlyLinked.tracker.unmatchedOrders, 1);
+    assert.equal(correctlyLinked.tracker.exceptions[0]?.relatedDocument, null);
 });
 
 test("file numbers preserve prefixes and variants across inconsistent revision and purchase suffixes", () => {

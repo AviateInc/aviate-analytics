@@ -41,6 +41,7 @@ export type TrackerOrderEvidence =
           received: string;
           purchase: number;
           invoice: string | null;
+          subtotal?: number;
           match?:
               | "legacy invoice"
               | "purchase recovered from invoice"
@@ -66,7 +67,7 @@ const quoteOutcomes = new Map<string, Outcome>([
     ["INITIATED", "open"],
     ["PENDING", "open"],
     ["SUBMITTED", "approved"],
-    ["DROPPED", "dropped"],
+    ["DROPPED", "dead"],
     ["AWARDED", "review"],
 ]);
 
@@ -78,15 +79,14 @@ function add<T>(index: Map<string, T[]>, key: string, value: T) {
 
 function quoteEvidence(row: TrackerQuote): TrackerQuoteEvidence {
     const status = normalized(row.status);
+    const outcome = quoteOutcomes.get(status) ?? null;
     const sourcesSought =
         ["1", "YES", "TRUE"].includes(normalized(row.sourcesSought)) ||
         (status === "SOURCED" && normalized(row.color) === "PURPLE");
     return {
         status: row.status.trim(),
         outcome:
-            status !== "AWARDED" && sourcesSought
-                ? "sourcesSought"
-                : (quoteOutcomes.get(status) ?? null),
+            sourcesSought && status !== "AWARDED" && outcome !== "dead" ? "sourcesSought" : outcome,
     };
 }
 
@@ -111,11 +111,15 @@ function orderEvidence(rows: TrackerOrder[], purchase: number, asOf: string): Tr
     const invoices = new Set(rows.map((row) => invoiceNumber(row.invoice)).filter(Boolean));
     if (dates.size === 1 && invoices.size <= 1) {
         const receipt = receipts[0];
+        const subtotals = new Set(
+            receipts.flatMap((row) => (row.subtotalCents ? [row.subtotalCents] : [])),
+        );
         return {
             kind: "confirmed",
             received: receipt.received,
             purchase,
             invoice: [...invoices][0] ?? null,
+            ...(subtotals.size === 1 ? { subtotal: [...subtotals][0] } : {}),
         };
     }
     return {
@@ -158,9 +162,13 @@ function sharedInvoicePurchase(
         : null;
 }
 
-type QuoteWerksCounterpart = { number: string; base: string; date: string };
+type QuoteWerksCounterpart = { id: string; number: string; base: string; date: string };
 
-function possibleCounterpart(row: TrackerOrder, quoteWerks: Map<string, QuoteWerksCounterpart[]>) {
+function possibleCounterpart(
+    row: TrackerOrder,
+    quoteWerks: Map<string, QuoteWerksCounterpart[]>,
+    confirmed: Set<string>,
+) {
     const base = parseFileNumber(row.quoteNumber)?.base;
     const invoice = invoiceNumber(row.invoice);
     const receipt = row.received;
@@ -180,7 +188,9 @@ function possibleCounterpart(row: TrackerOrder, quoteWerks: Map<string, QuoteWer
         (order) => Math.abs(Date.parse(receipt) - Date.parse(order.date)) <= counterpartWindowMs,
     );
     const [candidate] = nearby;
-    return nearby.length === 1 && candidate.base !== base ? candidate.number : null;
+    return nearby.length === 1 && candidate.base !== base && !confirmed.has(candidate.id)
+        ? candidate.number
+        : null;
 }
 
 export function reconcileTracker(
@@ -252,6 +262,7 @@ export function reconcileTracker(
             isEligibleOrderDocument(row)
         ) {
             add(quoteWerksByInvoiceAndSubtotal, `${file.invoice}:${row.subtotal}`, {
+                id: row.id,
                 number: row.number,
                 base: file.base,
                 date: row.date,
@@ -333,6 +344,16 @@ export function reconcileTracker(
         return { ...row, trackerFile: standard ? undefined : file, trackerOrder: evidence };
     });
 
+    const confirmed = new Set(
+        management
+            ? rows
+                  .filter(
+                      (row) =>
+                          row.trackerOrder?.kind === "confirmed" && isEligibleOrderDocument(row),
+                  )
+                  .map((row) => row.id)
+            : [],
+    );
     const unmatched = snapshot.orders.filter(
         (row) =>
             !matched.has(row) &&
@@ -352,7 +373,7 @@ export function reconcileTracker(
                 date: row.received || null,
                 reason: "No corroborating QuoteWerks order for this Tracker record",
                 relatedDocument: management
-                    ? possibleCounterpart(row, quoteWerksByInvoiceAndSubtotal)
+                    ? possibleCounterpart(row, quoteWerksByInvoiceAndSubtotal, confirmed)
                     : null,
             })),
         },

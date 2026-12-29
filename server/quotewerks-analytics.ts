@@ -127,7 +127,6 @@ export async function loadQuoteWerksAnalytics(requested: RequestedPeriods, manag
         open: "open",
         approved: "open",
         withdrawn: "passed",
-        dropped: "passed",
         sourcesSought: "unclassified",
         review: "unclassified",
     } satisfies Record<string, Status>;

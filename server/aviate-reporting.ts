@@ -53,7 +53,6 @@ export const outcomes = [
     "dead",
     "expired",
     "withdrawn",
-    "dropped",
     "review",
 ] as const;
 
@@ -67,7 +66,6 @@ const docStatuses = {
     dead: "Dead",
     expired: "Timed-out loss",
     withdrawn: "Withdrawn",
-    dropped: "Dropped",
     review: "Needs review",
 } as const satisfies Record<Outcome, string>;
 
@@ -160,6 +158,7 @@ type SourceException = {
     source: "QuoteWerks" | "Tracker";
     date: string | null;
     relatedDocument?: string | null;
+    subtotals?: { quoteWerks: number; tracker: number };
 };
 
 const cancelled = new Set(["CANCELLED", "CANCELED", "VOID", "VOIDED"]);
@@ -235,8 +234,8 @@ function chooseOutcome(
         return "sourcesSought";
     }
 
-    if (trackerOutcome === "dropped") {
-        return "dropped";
+    if (trackerOutcome === "dead") {
+        return "dead";
     }
 
     if (cancelled.has(status) || withdrawn.has(status)) {
@@ -413,6 +412,7 @@ type Diagnostics = {
     trackerLegacyInvoices: number;
     trackerRecoveredPurchases: number;
     trackerSharedInvoiceMatches: number;
+    trackerSubtotalMismatches: number;
 };
 
 export function buildAviateReport(
@@ -444,6 +444,7 @@ export function buildAviateReport(
         trackerLegacyInvoices: 0,
         trackerRecoveredPurchases: 0,
         trackerSharedInvoiceMatches: 0,
+        trackerSubtotalMismatches: 0,
     };
 
     const groups = new Map<string, { quotes: Document[]; orders: Document[] }>();
@@ -452,7 +453,7 @@ export function buildAviateReport(
     const orderDocuments: ReportDocument[] = [];
     const issueGroups = new Map<string, SourceException[]>();
 
-    function flag(row: ReportDocument, reason: string) {
+    function flag(row: ReportDocument, reason: string, subtotals?: SourceException["subtotals"]) {
         const records = issueGroups.get(reason) ?? [];
 
         if (management || records.length < 25) {
@@ -463,6 +464,7 @@ export function buildAviateReport(
                 reason,
                 source: "QuoteWerks",
                 date: row.date,
+                ...(management && subtotals ? { subtotals } : {}),
             });
         }
 
@@ -505,6 +507,14 @@ export function buildAviateReport(
 
         if (row.trackerOrder?.kind === "confirmed" && isEligibleOrderDocument(row)) {
             diagnostics.trackerConfirmedOrders++;
+            const trackerSubtotal = row.trackerOrder.subtotal;
+            if (row.subtotal && trackerSubtotal !== undefined && row.subtotal !== trackerSubtotal) {
+                diagnostics.trackerSubtotalMismatches++;
+                flag(row, "Tracker and QuoteWerks pretax subtotals differ", {
+                    quoteWerks: row.subtotal,
+                    tracker: trackerSubtotal,
+                });
+            }
             if (row.trackerOrder.match === "legacy invoice") {
                 diagnostics.trackerLegacyInvoices++;
             }
@@ -725,6 +735,10 @@ export function buildAviateReport(
               evidenceUnavailable,
           )
         : [];
+    const exceptions: SourceException[] = [
+        ...[...issueGroups.values()].flat(),
+        ...(tracker?.exceptions ?? []),
+    ];
 
     return {
         periods,
@@ -739,7 +753,7 @@ export function buildAviateReport(
             : null,
         evidenceUnavailable,
         diagnostics,
-        exceptions: [...[...issueGroups.values()].flat(), ...(tracker?.exceptions ?? [])],
+        exceptions,
         cohort: cohortSummary,
         awards: awards.length,
         finance,
@@ -876,7 +890,7 @@ function summarizeCohort(rows: Opportunity[], evidenceUnavailable: boolean) {
             agedOpen++;
         }
 
-        if (!["review", "withdrawn", "dropped", "sourcesSought"].includes(row.outcome)) {
+        if (!["review", "withdrawn", "sourcesSought"].includes(row.outcome)) {
             if (row.quote?.subtotal == null) {
                 missingQuoteValues++;
             } else {

@@ -38,10 +38,9 @@ const labels: Record<Outcome, string> = {
     approved: "Approved / submitted",
     sourcesSought: "Sources sought",
     awarded: "Awarded",
-    dead: "Dead / lost",
+    dead: "Dead",
     expired: "Timed-out loss",
     withdrawn: "Withdrawn",
-    dropped: "Dropped",
     review: "Needs review",
 };
 
@@ -53,7 +52,6 @@ const classes: Record<Outcome, string> = {
     dead: "lost",
     expired: "lost",
     withdrawn: "passed",
-    dropped: "passed",
     review: "unclassified",
 };
 
@@ -131,6 +129,9 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     const [exceptionSearch, setExceptionSearch] = useState("");
     const [outcome, setOutcome] = useState<Outcome | "all">("all");
     const [limit, setLimit] = useState(100);
+    const [archiveDates, setArchiveDates] = useState<string[]>([]);
+    const [archive, setArchive] = useState<{ day: string; capturedAt: string } | null>(null);
+    const [livePeriods, setLivePeriods] = useState(initial.periods);
 
     const filtered = useMemo(
         () =>
@@ -188,19 +189,21 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
             ? null
             : report.finance.orderValue / report.cohort.quotedValue;
 
-    async function load(next: ReportPeriods, access = credential) {
+    async function load(next: ReportPeriods, access = credential, snapshot?: string) {
         setBusy(true);
         setError("");
 
-        const query = new URLSearchParams({
-            from: next.cohort.from,
-            to: next.cohort.to,
-            awardFrom: next.awards.from,
-            awardTo: next.awards.to,
-            purchaseFrom: next.purchases.from,
-            purchaseTo: next.purchases.to,
-            asOf: next.asOf,
-        });
+        const query = snapshot
+            ? new URLSearchParams({ snapshot })
+            : new URLSearchParams({
+                  from: next.cohort.from,
+                  to: next.cohort.to,
+                  awardFrom: next.awards.from,
+                  awardTo: next.awards.to,
+                  purchaseFrom: next.purchases.from,
+                  purchaseTo: next.purchases.to,
+                  asOf: next.asOf,
+              });
 
         try {
             const response = await fetch("/api/analytics?" + query, {
@@ -212,12 +215,21 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                 throw new Error((await response.json()).error || "Could not load reporting data");
             }
 
-            const result: { reporting?: AviateReport } = await response.json();
+            const result: {
+                reporting?: AviateReport;
+                archiveDates?: string[];
+                archive?: { day: string; capturedAt: string };
+            } = await response.json();
             if (!result.reporting) {
                 throw new Error("The QuoteWerks report is unavailable");
             }
 
             setReport(result.reporting);
+            setArchive(result.archive ?? null);
+            setArchiveDates(result.archiveDates ?? []);
+            if (!result.archive) {
+                setLivePeriods(result.reporting.periods);
+            }
             setLimit(100);
             return true;
         } catch (failure) {
@@ -244,7 +256,10 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
     function lock() {
         setCredential("");
         setSecret("");
-        void load(report.periods, "");
+        setArchiveDates([]);
+        setArchive(null);
+        setReport(initial);
+        void load(livePeriods, "");
     }
 
     function accessPanel(description: string) {
@@ -351,7 +366,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         <button
                             className="icon-button"
                             aria-label="Refresh analytics"
-                            disabled={busy}
+                            disabled={busy || !!archive}
                             onClick={() => void load(report.periods)}
                         >
                             <RefreshCw size={18} />
@@ -378,7 +393,23 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         </div>
                     </div>
 
-                    {delayedSources.length > 0 && (
+                    {archive && (
+                        <div className="card table-filters" role="status">
+                            <span>
+                                Archived report for {archive.day} · Saved{" "}
+                                {importDate.format(new Date(archive.capturedAt))}
+                            </span>
+                            <button
+                                className="secondary"
+                                disabled={busy}
+                                onClick={() => void load(livePeriods)}
+                            >
+                                Return to live report
+                            </button>
+                        </div>
+                    )}
+
+                    {!archive && delayedSources.length > 0 && (
                         <div className="notice" role="status">
                             <div>
                                 <strong>Source refresh needs attention.</strong>
@@ -410,7 +441,7 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                         </div>
                     )}
 
-                    {view !== "Data quality" && (
+                    {!archive && view !== "Data quality" && (
                         <form onSubmit={apply} className="report-periods">
                             {view !== "Open workload" &&
                                 (["cohort", "awards", "purchases"] as const).map((key, index) => (
@@ -912,6 +943,42 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                 >
                                     Lock management reports
                                 </button>
+                                <section className="card">
+                                    <div className="card-heading">
+                                        <div>
+                                            <h2>Historical reports</h2>
+                                            <p>
+                                                Daily reports retain the totals and periods captured
+                                                after both sources refreshed.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    {archiveDates.length ? (
+                                        <div className="table-filters">
+                                            <select
+                                                aria-label="Report snapshot"
+                                                value={archive?.day ?? ""}
+                                                disabled={busy}
+                                                onChange={(event) =>
+                                                    void load(
+                                                        livePeriods,
+                                                        credential,
+                                                        event.target.value || undefined,
+                                                    )
+                                                }
+                                            >
+                                                <option value="">Live report</option>
+                                                {archiveDates.map((day) => (
+                                                    <option key={day} value={day}>
+                                                        {day}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    ) : (
+                                        <p>No daily reports have been archived yet.</p>
+                                    )}
+                                </section>
                                 <section className="card table-card">
                                     <div className="card-heading">
                                         <div>
@@ -993,6 +1060,10 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                   [
                                                       "QuoteWerks order records needing Tracker reconciliation",
                                                       report.diagnostics.trackerOrdersForReview,
+                                                  ],
+                                                  [
+                                                      "Matched orders with different pretax subtotals",
+                                                      report.diagnostics.trackerSubtotalMismatches,
                                                   ],
                                                   [
                                                       "Tracker order records without a QuoteWerks match",
@@ -1140,7 +1211,24 @@ export default function AviateDashboard({ initial }: { initial: AviateReport }) 
                                                         <td>{row.number || "—"}</td>
                                                         <td>{row.date || "—"}</td>
                                                         <td>{row.status || "—"}</td>
-                                                        <td>{row.reason}</td>
+                                                        <td>
+                                                            {row.reason}
+                                                            {managementUnlocked &&
+                                                                row.subtotals && (
+                                                                    <>
+                                                                        <br />
+                                                                        QuoteWerks{" "}
+                                                                        {currency(
+                                                                            row.subtotals
+                                                                                .quoteWerks,
+                                                                        )}{" "}
+                                                                        · Tracker{" "}
+                                                                        {currency(
+                                                                            row.subtotals.tracker,
+                                                                        )}
+                                                                    </>
+                                                                )}
+                                                        </td>
                                                         {managementUnlocked && (
                                                             <td>{row.relatedDocument || "—"}</td>
                                                         )}

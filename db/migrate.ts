@@ -7,7 +7,13 @@ try {
     quote_date date NOT NULL, value_cents integer NOT NULL CHECK (value_cents >= 0),
     profit_cents integer NOT NULL, observed_at timestamptz NOT NULL DEFAULT now()
   )`);
-    console.log("Demo schema ready");
+    await pool.query(`CREATE SCHEMA IF NOT EXISTS analytics_history;
+      CREATE TABLE IF NOT EXISTS analytics_history.daily_reports (
+        report_day date PRIMARY KEY,
+        captured_at timestamptz NOT NULL,
+        report bytea NOT NULL
+      )`);
+    console.log("Analytics schemas ready");
 } finally {
     await pool.end();
 }

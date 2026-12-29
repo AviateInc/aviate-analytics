@@ -62,6 +62,12 @@ export function sourceExceptionsCsv(exceptions: AviateReport["exceptions"], asOf
                 ["Source Date", (row) => row.date],
                 ["Source Status", (row) => row.status],
                 ["Issue", (row) => row.reason],
+                [
+                    "QuoteWerks Pretax Subtotal",
+                    (row) => csvUsd(row.subtotals?.quoteWerks ?? null),
+                    "USD",
+                ],
+                ["Tracker Pretax Subtotal", (row) => csvUsd(row.subtotals?.tracker ?? null), "USD"],
                 ["Possible QuoteWerks Order", (row) => row.relatedDocument ?? null],
                 ["Outcomes As Of", () => asOf],
             ],
