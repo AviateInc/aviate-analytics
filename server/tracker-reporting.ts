@@ -164,9 +164,18 @@ function sharedInvoicePurchase(
 
 type QuoteWerksCounterpart = { id: string; number: string; base: string; date: string };
 
+function keepStockPurchase(input: string) {
+    const number = normalized(input);
+    if (!/-K\d+$/.test(number)) {
+        return null;
+    }
+    return parseFileNumber(number.replace(/-K(\d+)$/, "-P$1"));
+}
+
 function possibleCounterpart(
     row: TrackerOrder,
     quoteWerks: Map<string, QuoteWerksCounterpart[]>,
+    keepStock: Map<string, QuoteWerksCounterpart[]>,
     confirmed: Set<string>,
 ) {
     const base = parseFileNumber(row.quoteNumber)?.base;
@@ -184,9 +193,24 @@ function possibleCounterpart(
         return null;
     }
 
-    const nearby = (quoteWerks.get(`${invoice}:${row.subtotalCents}`) ?? []).filter(
-        (order) => Math.abs(Date.parse(receipt) - Date.parse(order.date)) <= counterpartWindowMs,
-    );
+    const nearReceipt = (order: QuoteWerksCounterpart) =>
+        Math.abs(Date.parse(receipt) - Date.parse(order.date)) <= counterpartWindowMs;
+    const purchase = parseFileNumber(row.number);
+    if (
+        row.channel === "grainger" &&
+        purchase?.base === base &&
+        purchase.purchase &&
+        purchase.purchase > 1
+    ) {
+        const releases = (keepStock.get(`${base}:${invoice}:${purchase.purchase}`) ?? []).filter(
+            nearReceipt,
+        );
+        if (releases.length) {
+            return releases.length === 1 ? releases[0].number : null;
+        }
+    }
+
+    const nearby = (quoteWerks.get(`${invoice}:${row.subtotalCents}`) ?? []).filter(nearReceipt);
     const [candidate] = nearby;
     return nearby.length === 1 && candidate.base !== base && !confirmed.has(candidate.id)
         ? candidate.number
@@ -227,6 +251,7 @@ export function reconcileTracker(
 
     const matched = new Set<TrackerOrder>();
     const quoteWerksByInvoiceAndSubtotal = new Map<string, QuoteWerksCounterpart[]>();
+    const keepStockByPurchase = new Map<string, QuoteWerksCounterpart[]>();
     const rows = documents.map((row): ReportDocument => {
         const standard =
             parseFileNumber(row.number) ??
@@ -234,6 +259,33 @@ export function reconcileTracker(
         const activeOrder = !row.superseded && normalized(row.type) === "ORDER";
         const file = standard ?? (activeOrder ? parseLegacyInvoice(row.number) : null);
         if (!file) {
+            if (
+                management &&
+                activeOrder &&
+                row.date &&
+                date(row.date) &&
+                row.date <= asOf &&
+                isEligibleOrderDocument(row)
+            ) {
+                const candidate = keepStockPurchase(row.number);
+                if (
+                    candidate?.base.startsWith("G") &&
+                    candidate.invoice &&
+                    candidate.purchase &&
+                    candidate.purchase > 1
+                ) {
+                    add(
+                        keepStockByPurchase,
+                        `${candidate.base}:${candidate.invoice}:${candidate.purchase}`,
+                        {
+                            id: row.id,
+                            number: row.number,
+                            base: candidate.base,
+                            date: row.date,
+                        },
+                    );
+                }
+            }
             return row;
         }
         if (normalized(row.type) === "QUOTE") {
@@ -373,7 +425,12 @@ export function reconcileTracker(
                 date: row.received || null,
                 reason: "No corroborating QuoteWerks order for this Tracker record",
                 relatedDocument: management
-                    ? possibleCounterpart(row, quoteWerksByInvoiceAndSubtotal, confirmed)
+                    ? possibleCounterpart(
+                          row,
+                          quoteWerksByInvoiceAndSubtotal,
+                          keepStockByPurchase,
+                          confirmed,
+                      )
                     : null,
             })),
         },

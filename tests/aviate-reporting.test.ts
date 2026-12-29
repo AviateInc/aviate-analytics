@@ -354,6 +354,58 @@ test("a shared invoice can identify P1 by corroborated subtotal and receipt date
     assert.equal(differentDate.rows[1]?.trackerOrder?.kind, "review");
 });
 
+test("KeepStock suffixes identify review leads without crediting purchases", () => {
+    const release = document("7251-G26182-04-K24", {
+        type: "ORDER",
+        status: "Billed",
+        date: "2026-12-16",
+        subtotal: 17_666,
+    });
+    const snapshot: TrackerSnapshot = {
+        imported_at: new Date("2026-12-29T11:20:00Z"),
+        quotes: [],
+        orders: [
+            {
+                id: "1",
+                channel: "grainger",
+                quoteNumber: "G26182-04",
+                number: "G26182-04-P24",
+                invoice: "7251",
+                status: "Closed",
+                workflow: "Awarded",
+                received: "2026-12-24",
+                cancelled: "",
+                subtotalCents: 17_650,
+            },
+        ],
+    };
+    const review = reconcileTracker([release], snapshot, periods.asOf, true);
+    assert.equal(review.rows[0].trackerOrder, undefined);
+    assert.equal(review.tracker.unmatchedOrders, 1);
+    assert.equal(review.tracker.exceptions[0]?.relatedDocument, release.number);
+    const report = buildAviateReport(review.rows, periods, true, null, review.tracker);
+    assert.equal(report.awards, 0);
+    assert.equal(report.finance.purchases, 0);
+    assert.equal(report.finance.orderValue, 0);
+
+    const publicView = reconcileTracker([release], snapshot, periods.asOf);
+    assert.equal(publicView.tracker.exceptions[0]?.relatedDocument, null);
+    const duplicate = reconcileTracker(
+        [release, { ...release, id: "duplicate" }],
+        snapshot,
+        periods.asOf,
+        true,
+    );
+    assert.equal(duplicate.tracker.exceptions[0]?.relatedDocument, null);
+    const outsideWindow = reconcileTracker(
+        [{ ...release, date: "2026-12-01" }],
+        snapshot,
+        periods.asOf,
+        true,
+    );
+    assert.equal(outsideWindow.tracker.exceptions[0]?.relatedDocument, null);
+});
+
 test("a matching invoice and subtotal on different files is a management review lead only", () => {
     const rows = [
         document("8115-Q26175-04", {
