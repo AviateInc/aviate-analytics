@@ -371,6 +371,24 @@ test("documented adjustments are limited to management and the selected outcomes
     assert.deepEqual(staff.documentedOrderAdjustments, []);
     const beforeReview = buildAviateReport([], { ...localPeriods, asOf: "2026-12-28" }, true, null);
     assert.deepEqual(beforeReview.documentedOrderAdjustments, []);
+
+    const withFinance = buildAviateReport([], { ...localPeriods, asOf: "2026-12-30" }, true, null);
+    const finance = withFinance.documentedOrderAdjustments.filter(
+        (entry) => entry.category === "Finance review",
+    );
+    assert.equal(finance.length, 21);
+    assert.match(
+        finance.find((entry) => entry.file === "F26345-02")?.adjustment ?? "",
+        /5662-F26345-02/,
+    );
+    assert.match(
+        finance.find((entry) => entry.file === "F26352-12")?.adjustment ?? "",
+        /5658-F26352-12.*5685/,
+    );
+    assert.match(
+        finance.find((entry) => entry.quoteWerksNumber === "7251-G26287-01-K9")?.adjustment ?? "",
+        /unbilled/,
+    );
 });
 
 test("KeepStock suffixes identify review leads without crediting purchases", () => {

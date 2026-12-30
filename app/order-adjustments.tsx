@@ -59,7 +59,7 @@ export default function OrderAdjustments({
                         </thead>
                         <tbody>
                             {matching.map((row) => (
-                                <tr key={row.quoteWerksId}>
+                                <tr key={`${row.quoteWerksId}:${row.category}:${row.documentedOn}`}>
                                     <th scope="row">{row.file}</th>
                                     <td>{row.documentedOn}</td>
                                     <td>
