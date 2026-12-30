@@ -1,22 +1,40 @@
-import { hasPermission } from "../../../server/auth/roles";
+﻿import { hasPermission } from "../../../server/auth/roles";
 import { currentAccount } from "../../../server/auth/session";
 import { sameOrigin } from "../../../server/auth/http";
-import { importStatuses, requestImports, type ImportSource } from "../../../server/source-imports";
 
 async function importOperator() {
     const account = await currentAccount();
     return account && hasPermission(account.roles, "management:read") ? account : null;
 }
 
-function enabledSources(): ImportSource[] {
-    return process.env.TRACKER_AGENT_TOKEN ? ["quotewerks", "tracker"] : ["quotewerks"];
+async function collectionRequest(userId?: string) {
+    const { COLLECTION_API_URL: origin, COLLECTION_API_TOKEN: token } = process.env;
+    if (!origin || !token) {
+        return new Response(null, { status: 503 });
+    }
+
+    try {
+        const result = await fetch(new URL("/v1/imports", origin), {
+            method: userId ? "POST" : "GET",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: userId ? JSON.stringify({ userId }) : undefined,
+            cache: "no-store",
+            signal: AbortSignal.timeout(10_000),
+        });
+        return new Response(result.body, {
+            status: result.status,
+            headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        });
+    } catch {
+        return new Response(null, { status: 503 });
+    }
 }
 
 export async function GET() {
     if (!(await importOperator())) {
         return new Response(null, { status: 403 });
     }
-    return Response.json({ enabled: enabledSources(), jobs: await importStatuses() });
+    return collectionRequest();
 }
 
 export async function POST(request: Request) {
@@ -24,12 +42,5 @@ export async function POST(request: Request) {
     if (!account || !sameOrigin(request)) {
         return new Response(null, { status: 403 });
     }
-    if (process.env.DATA_MODE !== "quotewerks") {
-        return new Response(null, { status: 409 });
-    }
-    await requestImports(account.user.id, enabledSources());
-    return Response.json(
-        { enabled: enabledSources(), jobs: await importStatuses() },
-        { status: 202 },
-    );
+    return collectionRequest(account.user.id);
 }

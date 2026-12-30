@@ -74,14 +74,21 @@ services:
             migrate:
                 condition: service_completed_successfully
         restart: unless-stopped
-    tracker-import:
-        profiles: [tracker]
+    collection-api:
         image: aviate-analytics:local
-        command: [node, --import, tsx, server/tracker-import.ts]
-        environment: *db-env
+        command: [node, --import, tsx, server/collection-api.ts]
+        ports:
+            - "127.0.0.1:${COLLECTION_PORT:-4100}:4100"
+        environment:
+            <<: *db-env
+            DATA_MODE: ${DATA_MODE:-demo}
+            COLLECTION_HOST: 0.0.0.0
+            COLLECTION_API_TOKEN: ${COLLECTION_API_TOKEN:-${API_TOKEN:?Set API_TOKEN in .env}}
+            TRACKER_AGENT_TOKEN: ${TRACKER_AGENT_TOKEN:-}
         depends_on:
-            postgres:
-                condition: service_healthy
+            migrate:
+                condition: service_completed_successfully
+        restart: unless-stopped
     api:
         image: aviate-analytics:local
         command: [npm, run, api]
@@ -113,8 +120,8 @@ services:
         environment:
             <<: *db-env
             API_URL: http://api:4000
-            DATA_MODE: ${DATA_MODE:-demo}
-            TRACKER_AGENT_TOKEN: ${TRACKER_AGENT_TOKEN:-}
+            COLLECTION_API_URL: http://collection-api:4100
+            COLLECTION_API_TOKEN: ${COLLECTION_API_TOKEN:-${API_TOKEN:?Set API_TOKEN in .env}}
             API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
             AUTH_ENABLED: "true"
             APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3000}

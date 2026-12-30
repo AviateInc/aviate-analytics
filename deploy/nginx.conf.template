@@ -5,6 +5,11 @@ upstream analytics_frontend {
     server web:3000 resolve;
 }
 
+upstream analytics_collection {
+    zone analytics_collection 64k;
+    server collection-api:4100 resolve;
+}
+
 upstream analytics_identity {
     zone analytics_identity 64k;
     server keycloak:8080 resolve;
@@ -36,11 +41,11 @@ server {
 
     proxy_buffering off;
 
-    location = /api/imports/tracker {
+    location = /api/collection/v1/tracker {
         client_max_body_size 128m;
         proxy_request_buffering off;
         proxy_read_timeout 300s;
-        proxy_pass http://analytics_frontend;
+        proxy_pass http://analytics_collection;
     }
 
     location / {

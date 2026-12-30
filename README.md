@@ -103,21 +103,13 @@ With `DATA_MODE=quotewerks` and `.env.local` configured, enable the QuoteWerks w
 
 The current read-only source is the QuoteWerks Desktop v26 `QuoteWerks` database on `truenas:11433`. The importer uses the LAN address because that hostname does not resolve inside Docker on the current workstation. Its self-signed certificate is pinned to the previously observed fingerprint and validated on connect. A QuoteWerks Web REST adapter requires the tenant endpoint, authorized read-only API credentials and verified field mappings. [QuoteWerks Web REST API](https://info.quotewerks.com/knowledge-base/what-is-the-quotewerks-web-rest-api)
 
-### Tracker status and purchase reconciliation
+### Collection API and Tracker reconciliation
 
-On the Windows workstation with Tracker installed, run this from the repository after starting Docker and the PostgreSQL service. Build the local analytics image first if it is missing.
+The Collection API receives source job requests from Analytics and accepts Tracker snapshots from the Windows collector. Management and Admin users use **Data quality ? Source imports ? Import now**. The QuoteWerks worker reads SQL Server directly and uses the same job queue.
 
-```powershell
-powershell.exe -NoProfile -File scripts/refresh-tracker.ps1
-```
-
-The script uses the current Windows user's Tracker links and opens the Access file and its recordsets read-only. It stages a single snapshot in PostgreSQL with records from the standard, Grainger, GSA, and roofing tables. It uses the Tracker file under the Windows user's app data by default. Use `-TrackerPath` for another installation. Failed imports leave the last successful snapshot available.
-
-Run `powershell.exe -NoProfile -File scripts/install-tracker-refresh.ps1` once from the signed-in Tracker account to install or update its Windows task. The task runs at 3:20 a.m. Pacific on the Pacific-time workstation, checks again every 15 minutes through the day, and also checks at sign-in. After a successful daily import, those checks skip the source. A laptop that was off catches up after Windows sign-in, Docker startup, and PostgreSQL readiness. Web and API containers can be stopped during import. Success and failure details are recorded in `%LOCALAPPDATA%\Aviate Analytics\tracker-refresh.log`.
+The compiled Tracker collector reads Access and its linked tables in read-only mode and pushes a validated snapshot for the standard, Grainger, GSA, and roofing channels. It checks for queued jobs at each Task Scheduler run. Automatic Tracker collection starts after 3:20 a.m. Pacific, independent of the workstation time zone. See the [Windows collector setup](deploy/on-premises.md#install-the-tracker-collector).
 
 The dashboard flags missing imports and stale snapshots one hour after each source's scheduled start. Freshness uses the current Pacific date independently of the selected outcomes date.
-
-With the Windows Tracker agent configured, managers can use **Data quality ? Source imports ? Import now** to queue both sources. The local Task Scheduler workflow above also remains available for workstation-based daily imports.
 
 **Goals** lets Management and Admin users save an annual company target for confirmed pretax order value. Use the year selector to plan for next year or compare current-year booked orders with the target and monthly pace, using the same confirmed purchases as the live dashboard.
 

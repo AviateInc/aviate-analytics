@@ -6,3 +6,6 @@ node_modules
 .env.local
 data
 *.tsbuildinfo
+
+collectors/**/bin
+collectors/**/obj

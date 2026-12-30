@@ -1,4 +1,6 @@
 services:
+    collection-api:
+        ports: !reset []
     web:
         ports: !reset []
         environment:
@@ -32,6 +34,8 @@ services:
             identity:
                 ipv4_address: "${AVIATE_PROXY_ADDRESS:-172.30.58.2}"
         depends_on:
+            collection-api:
+                condition: service_started
             web:
                 condition: service_started
             keycloak:
