@@ -1,8 +1,8 @@
-﻿"use client";
+"use client";
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type SubmitEvent } from "react";
 import {
     Activity,
     ArrowDownToLine,
@@ -13,12 +13,14 @@ import {
     ListFilter,
     LockKeyhole,
     RefreshCw,
+    Target,
     Users,
     Wallet,
 } from "lucide-react";
 import type { AviateReport, DateRange, Outcome, ReportPeriods } from "../server/aviate-reporting";
 import { downloadCsv } from "./csv";
 import { quoteRegisterCsv, sourceExceptionsCsv } from "./dashboard-csv";
+import FinancialGoals from "./financial-goals";
 import OrderAdjustments from "./order-adjustments";
 import SpecialistPerformance from "./specialist-performance";
 import SourceImportControls from "./source-import-controls";
@@ -33,6 +35,7 @@ const destinations = [
     { name: "BPA purchases", icon: Wallet },
     { name: "Specialists", icon: Users },
     { name: "Management", icon: LockKeyhole },
+    { name: "Goals", icon: Target },
     { name: "Data quality", icon: Database },
 ] as const;
 
@@ -250,7 +253,7 @@ export default function AviateDashboard({
         }
     }
 
-    function apply(e: FormEvent) {
+    function apply(e: SubmitEvent<HTMLFormElement>) {
         e.preventDefault();
         void load(view === "Open workload" ? { ...report.periods, asOf: periods.asOf } : periods);
     }
@@ -283,7 +286,9 @@ export default function AviateDashboard({
                         .filter(
                             ({ name }) =>
                                 managementAccess ||
-                                (name !== "Management" && name !== "Specialists"),
+                                (name !== "Management" &&
+                                    name !== "Specialists" &&
+                                    name !== "Goals"),
                         )
                         .map(({ name, icon: Icon }) => (
                             <button
@@ -338,7 +343,7 @@ export default function AviateDashboard({
                         <button
                             className="icon-button"
                             aria-label="Refresh analytics"
-                            disabled={busy || !!archive}
+                            disabled={busy || !!archive || view === "Goals"}
                             onClick={() => void load(report.periods)}
                         >
                             <RefreshCw size={18} />
@@ -346,7 +351,9 @@ export default function AviateDashboard({
                     </div>
                 </header>
 
-                <main>
+                {view === "Goals" && managementAccess && <FinancialGoals />}
+
+                <main hidden={view === "Goals"}>
                     <div className="page-head">
                         <div>
                             <h1>{view === "Overview" ? "Performance overview" : view}</h1>

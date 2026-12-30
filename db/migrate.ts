@@ -57,6 +57,12 @@ try {
         started_at timestamptz,
         finished_at timestamptz
     );`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS financial_goals (
+        year integer PRIMARY KEY CHECK (year >= 2000),
+        target_cents bigint NOT NULL CHECK (target_cents BETWEEN 1 AND 1000000000000),
+        updated_by uuid NOT NULL REFERENCES app_users(id),
+        updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    );`);
     console.log("Analytics schemas ready");
 } finally {
     await pool.end();

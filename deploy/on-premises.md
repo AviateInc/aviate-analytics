@@ -39,7 +39,7 @@ From Analytics, an Admin opens **Account → Administration → Manage users in 
 | Management | Staff access plus specialist reporting, the full Data quality register, and source imports |
 | Admin | Management access plus Analytics Administration |
 
-The Analytics Admin role and Keycloak operator access are separate permissions. The user enrolls their own authenticator at first sign-in. Remove the previous client role when changing a user's access. For immediate removal, disable the user in Keycloak and revoke their sessions.
+The Analytics Admin role and Keycloak operator access are separate permissions. To let a designated Analytics Admin use their own work account in the Keycloak console, an authorized Keycloak operator can grant that account the `query-users`, `query-groups`, `manage-users`, and `view-clients` client roles from `realm-management` in the `aviate-analytics` realm. After the assignment, have the user sign out of the Keycloak console and sign in again. The user enrolls their own authenticator at first sign-in. Remove the previous client role when changing a user's access. For immediate removal, disable the user in Keycloak and revoke their sessions.
 
 ## Install the Tracker agent
 

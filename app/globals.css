@@ -887,6 +887,22 @@ th {
     gap: 12px;
     margin: 0 0 21px;
 }
+.financial-goal-form label {
+    display: grid;
+    gap: 5px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.financial-goal-form input,
+.financial-goal-form select {
+    min-height: 35px;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--ink);
+    background: var(--surface);
+}
 .report-dates {
     display: flex;
     gap: 9px;
