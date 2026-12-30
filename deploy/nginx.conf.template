@@ -1,0 +1,58 @@
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+upstream analytics_frontend {
+    zone analytics_frontend 64k;
+    server web:3000 resolve;
+}
+
+upstream analytics_identity {
+    zone analytics_identity 64k;
+    server keycloak:8080 resolve;
+}
+
+ssl_certificate /run/aviate/tls/server.pem;
+ssl_certificate_key /run/aviate/tls/server-key.pem;
+ssl_protocols TLSv1.2 TLSv1.3;
+server_tokens off;
+
+proxy_http_version 1.1;
+proxy_set_header Host $host;
+proxy_set_header Forwarded "";
+proxy_set_header X-Forwarded-Host $host;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto https;
+proxy_set_header X-Forwarded-Port 443;
+proxy_set_header X-Forwarded-Prefix "";
+
+server {
+    listen 443 ssl default_server;
+    server_name _;
+    return 444;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${AVIATE_APP_DNS};
+
+    proxy_buffering off;
+
+    location = /api/imports/tracker {
+        client_max_body_size 128m;
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;
+        proxy_pass http://analytics_frontend;
+    }
+
+    location / {
+        proxy_pass http://analytics_frontend;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name ${AVIATE_IDENTITY_DNS};
+
+    location / {
+        proxy_pass http://analytics_identity;
+    }
+}

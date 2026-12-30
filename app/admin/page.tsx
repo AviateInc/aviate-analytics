@@ -16,6 +16,12 @@ export default async function AdministrationPage() {
         notFound();
     }
 
+    const settings = authSettings();
+    const keycloakConsole = new URL(
+        "/admin/aviate-analytics/console/#/aviate-analytics/users",
+        settings?.issuer,
+    );
+
     const { rows } = await pool.query<{
         id: string;
         email: string;
@@ -31,7 +37,7 @@ export default async function AdministrationPage() {
              AND u.disabled_at IS NULL
          WHERE u.issuer = $2
          GROUP BY u.id ORDER BY u.display_name, u.email, u.id LIMIT 101`,
-        [idleLifetimeSeconds, authSettings()?.issuer],
+        [idleLifetimeSeconds, settings?.issuer],
     );
 
     return (
@@ -52,6 +58,16 @@ export default async function AdministrationPage() {
                     Account
                 </Link>
             </div>
+            <section className="card table-card">
+                <h2>User management</h2>
+                <p>
+                    Create accounts, assign Staff, Management, or Admin, and manage MFA recovery
+                    with your authorized Keycloak operator account.
+                </p>
+                <a className="secondary account-link" href={keycloakConsole.href}>
+                    Manage users in Keycloak
+                </a>
+            </section>
             <section className="card table-card">
                 <div className="table-scroll">
                     <table>

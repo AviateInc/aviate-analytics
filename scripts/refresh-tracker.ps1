@@ -1,13 +1,14 @@
 param(
     [string]$TrackerPath = (Join-Path $env:APPDATA 'Tracker/TrackerV3c.accdb'),
-    [switch]$Scheduled
+    [switch]$Scheduled,
+    [string]$AgentConfig
 )
 
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $logDirectory = Join-Path $env:LOCALAPPDATA 'Aviate Analytics'
 
-if ($Scheduled) {
+if ($Scheduled -and -not $AgentConfig) {
     $pacific = [TimeZoneInfo]::FindSystemTimeZoneById('Pacific Standard Time')
     $now = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $pacific)
     if ($now.TimeOfDay -lt (New-TimeSpan -Hours 3 -Minutes 20)) {
@@ -82,15 +83,37 @@ try {
         return
     }
 
+    $runId = $null
     Push-Location (Join-Path $PSScriptRoot '..')
     try {
-        $phase = 'checking Docker and PostgreSQL'
-        $snapshotTable = Read-PostgresValue "SELECT to_regclass('tracker.snapshot');"
-        if ($Scheduled -and $snapshotTable) {
-            $doneToday = Read-PostgresValue "SELECT (imported_at AT TIME ZONE 'America/Los_Angeles')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'America/Los_Angeles')::date FROM tracker.snapshot WHERE singleton;"
-            if ($doneToday -eq 't') {
-                Write-Output 'Tracker has already been refreshed today.'
+        if ($AgentConfig) {
+            $phase = 'claiming work from Analytics'
+            $settings = Get-Content -LiteralPath $AgentConfig -Raw | ConvertFrom-Json
+            $origin = [uri]$settings.AnalyticsOrigin
+            if ($origin.Scheme -ne 'https' -or $origin.UserInfo -or $origin.Query -or $origin.Fragment -or $origin.AbsolutePath -ne '/') {
+                throw 'The Tracker agent requires an HTTPS Analytics origin.'
+            }
+            if ($settings.Token.Length -lt 32) {
+                throw 'Invalid Tracker agent token.'
+            }
+            $TrackerPath = $settings.TrackerPath
+            $endpoint = [uri]::new($origin, '/api/imports/tracker')
+            $headers = @{ Authorization = "Bearer $($settings.Token)" }
+            $claim = Invoke-RestMethod -Uri $endpoint -Method Post -Headers $headers -TimeoutSec 30 -MaximumRedirection 0
+            $runId = $claim.runId
+            if (-not $runId) {
                 return
+            }
+            $headers['x-import-id'] = $runId
+        } else {
+            $phase = 'checking Docker and PostgreSQL'
+            $snapshotTable = Read-PostgresValue "SELECT to_regclass('tracker.snapshot');"
+            if ($Scheduled -and $snapshotTable) {
+                $doneToday = Read-PostgresValue "SELECT (imported_at AT TIME ZONE 'America/Los_Angeles')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'America/Los_Angeles')::date FROM tracker.snapshot WHERE singleton;"
+                if ($doneToday -eq 't') {
+                    Write-Output 'Tracker has already been refreshed today.'
+                    return
+                }
             }
         }
 
@@ -112,11 +135,23 @@ try {
 
         $phase = 'staging the Tracker snapshot'
         $snapshot = ConvertTo-Json -InputObject @{ quotes = $quotes; orders = $orders } -Depth 4 -Compress
-        $snapshot | docker compose run --rm --no-deps -T tracker-import
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Tracker staging failed.'
+        if ($AgentConfig) {
+            $payload = [System.Text.Encoding]::UTF8.GetBytes($snapshot)
+            Invoke-RestMethod -Uri $endpoint -Method Put -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $payload -TimeoutSec 300 -MaximumRedirection 0 | Out-Null
+        } else {
+            $snapshot | docker compose run --rm --no-deps -T tracker-import
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Tracker staging failed.'
+            }
         }
     } catch {
+        if ($runId) {
+            try {
+                Invoke-RestMethod -Uri $endpoint -Method Delete -Headers $headers -TimeoutSec 15 -MaximumRedirection 0 | Out-Null
+            } catch {
+                Write-TrackerLog 'Could not report the failed Tracker job to Analytics.'
+            }
+        }
         $message = "Tracker refresh failed while $phase. The last successful snapshot is still available if one exists."
         Write-TrackerLog $message
         throw $message

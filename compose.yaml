@@ -62,7 +62,9 @@ services:
         profiles: [quotewerks-nightly]
         image: aviate-analytics:local
         command: [node, --import, tsx, server/qw-sql/nightly.ts]
-        environment: *db-env
+        environment:
+            <<: *db-env
+            DATA_MODE: ${DATA_MODE:-demo}
         env_file:
             - path: ./.env.local
               required: false
@@ -111,6 +113,8 @@ services:
         environment:
             <<: *db-env
             API_URL: http://api:4000
+            DATA_MODE: ${DATA_MODE:-demo}
+            TRACKER_AGENT_TOKEN: ${TRACKER_AGENT_TOKEN:-}
             API_TOKEN: ${API_TOKEN:?Set API_TOKEN in .env}
             AUTH_ENABLED: "true"
             APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3000}

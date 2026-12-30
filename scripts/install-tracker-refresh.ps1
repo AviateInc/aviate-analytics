@@ -1,3 +1,8 @@
+param(
+    [string]$AgentConfig,
+    [string]$RunAs
+)
+
 $ErrorActionPreference = 'Stop'
 
 $taskName = 'Aviate Analytics Tracker Refresh'
@@ -5,6 +10,23 @@ $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $script = Join-Path $PSScriptRoot 'refresh-tracker.ps1'
 $repo = Split-Path -Parent $PSScriptRoot
 $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+if ($AgentConfig -or $RunAs) {
+    if (-not $AgentConfig -or -not $RunAs) {
+        throw 'Supply both -AgentConfig and -RunAs for the unattended Tracker agent.'
+    }
+    $config = (Resolve-Path -LiteralPath $AgentConfig).ProviderPath
+    $arguments = '-NoProfile -NonInteractive -File "' + $script + '" -AgentConfig "' + $config + '"'
+    $action = New-ScheduledTaskAction -Execute $shell -Argument $arguments -WorkingDirectory $repo
+    $poll = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 105)
+    $credential = Get-Credential -UserName $RunAs -Message 'Windows service account for the Aviate Analytics Tracker task'
+    if (-not $credential) {
+        throw 'Tracker task registration cancelled.'
+    }
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $poll -Settings $settings -User $credential.UserName -Password $credential.GetNetworkCredential().Password -RunLevel Limited -Description 'Process Analytics Tracker imports with no interactive sign-in.' -Force
+    return
+}
 
 $action = New-ScheduledTaskAction -Execute $shell -Argument ('-NoProfile -NonInteractive -File "' + $script + '" -Scheduled') -WorkingDirectory $repo
 $start = [datetime]::Today.AddHours(3).AddMinutes(20)

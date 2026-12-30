@@ -3,6 +3,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pool } from "../../db/client";
 import { dailyRefreshMinute, pacificClock } from "../refresh-status";
 import { archiveDailyReport } from "../report-archive";
+import { claimImport, finishImport } from "../source-imports";
+
+if (process.env.DATA_MODE === "demo") {
+    console.log("QuoteWerks imports are disabled in demo mode.");
+    process.exit(0);
+}
 
 const checkInterval = 60_000;
 const importRetryInterval = 15 * checkInterval;
@@ -18,6 +24,8 @@ function refresh() {
     return new Promise<boolean>((resolve) => {
         const child = spawn(process.execPath, ["--import", "tsx", "server/qw-sql/ingest.ts"], {
             stdio: "inherit",
+            timeout: 105 * 60_000,
+            killSignal: "SIGKILL",
         });
         child.once("error", () => resolve(false));
         child.once("exit", (code) => resolve(code === 0));
@@ -25,7 +33,6 @@ function refresh() {
 }
 
 let completedDay = "";
-let nextImportAttempt = 0;
 let lastDatabaseWarning = 0;
 let archivedDay = "";
 let nextArchiveCheck = 0;
@@ -35,37 +42,38 @@ for (;;) {
     const now = new Date();
     const { day, minuteOfDay } = pacificClock(now);
 
-    if (
-        minuteOfDay >= dailyRefreshMinute.quoteWerks &&
-        day !== completedDay &&
-        now.getTime() >= nextImportAttempt
-    ) {
-        try {
-            const current = await refreshedToday(day).catch((error) => {
-                if (error?.code === "42P01" || error?.code === "3F000") {
-                    return false;
-                }
-                throw error;
-            });
-
-            if (current) {
+    try {
+        if (minuteOfDay >= dailyRefreshMinute.quoteWerks && completedDay !== day) {
+            if (
+                await refreshedToday(day).catch((error) => {
+                    if (error?.code === "42P01" || error?.code === "3F000") {
+                        return false;
+                    }
+                    throw error;
+                })
+            ) {
                 completedDay = day;
-                console.log("The QuoteWerks snapshot has already been refreshed today.");
-            } else if (await refresh()) {
+            }
+        }
+        const scheduled = minuteOfDay >= dailyRefreshMinute.quoteWerks && completedDay !== day;
+        const runId = await claimImport("quotewerks", scheduled);
+        if (runId) {
+            const success = await refresh();
+            await finishImport("quotewerks", runId, success);
+            if (success) {
                 completedDay = pacificClock(new Date()).day;
             } else {
-                nextImportAttempt = Date.now() + importRetryInterval;
                 console.error(
-                    "Nightly QuoteWerks refresh failed. The last successful snapshot is still available. Retrying in 15 minutes.",
+                    "QuoteWerks refresh failed. The last successful snapshot is still available.",
                 );
             }
-        } catch {
-            if (now.getTime() - lastDatabaseWarning >= importRetryInterval) {
-                lastDatabaseWarning = now.getTime();
-                console.error(
-                    "PostgreSQL is unavailable for the QuoteWerks refresh. Waiting for it to recover.",
-                );
-            }
+        }
+    } catch {
+        if (now.getTime() - lastDatabaseWarning >= importRetryInterval) {
+            lastDatabaseWarning = now.getTime();
+            console.error(
+                "PostgreSQL is unavailable for the QuoteWerks refresh. Waiting for it to recover.",
+            );
         }
     }
 

@@ -48,6 +48,15 @@ try {
         PRIMARY KEY (issuer, jti)
     );
     CREATE INDEX IF NOT EXISTS auth_logout_events_expiry ON auth_logout_events(expires_at);`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS source_imports (
+        source text PRIMARY KEY CHECK (source IN ('quotewerks', 'tracker')),
+        run_id uuid NOT NULL DEFAULT gen_random_uuid(),
+        state text NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'failed')),
+        requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        requested_by uuid REFERENCES app_users(id),
+        started_at timestamptz,
+        finished_at timestamptz
+    );`);
     console.log("Analytics schemas ready");
 } finally {
     await pool.end();

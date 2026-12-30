@@ -21,6 +21,7 @@ import { downloadCsv } from "./csv";
 import { quoteRegisterCsv, sourceExceptionsCsv } from "./dashboard-csv";
 import OrderAdjustments from "./order-adjustments";
 import SpecialistPerformance from "./specialist-performance";
+import SourceImportControls from "./source-import-controls";
 import ThemeToggle from "./theme-toggle";
 
 const destinations = [
@@ -959,6 +960,10 @@ export default function AviateDashboard({
                             />
                         </>
                     )}
+                    {view === "Data quality" && managementAccess && !archive && (
+                        <SourceImportControls />
+                    )}
+
                     {view === "Data quality" &&
                         managementAccess &&
                         !!report.documentedOrderAdjustments?.length && (

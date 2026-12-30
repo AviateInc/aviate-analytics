@@ -99,7 +99,7 @@ In **Specialists**, compare Sales Reps across the selected periods or choose one
 
 ### Nightly refresh
 
-With the imported snapshot and `.env.local` configured, run `docker compose up -d qw-nightly` to enable the on-premises worker. It runs after 3 a.m. Pacific on the first available check each day and skips a day with a successful manual import. It waits for PostgreSQL and retries failed imports after 15 minutes. Use `docker compose logs qw-nightly` to see its status.
+With `DATA_MODE=quotewerks` and `.env.local` configured, enable the QuoteWerks worker with `docker compose --profile quotewerks-nightly up -d`. It runs after 3 a.m. Pacific on the first available check each day and skips a day with a successful manual import. It waits for PostgreSQL and retries failed imports after 15 minutes. Use `docker compose logs qw-nightly` to see its status.
 
 The current read-only source is the QuoteWerks Desktop v26 `QuoteWerks` database on `truenas:11433`. The importer uses the LAN address because that hostname does not resolve inside Docker on the current workstation. Its self-signed certificate is pinned to the previously observed fingerprint and validated on connect. A QuoteWerks Web REST adapter requires the tenant endpoint, authorized read-only API credentials and verified field mappings. [QuoteWerks Web REST API](https://info.quotewerks.com/knowledge-base/what-is-the-quotewerks-web-rest-api)
 
@@ -116,6 +116,8 @@ The script uses the current Windows user's Tracker links and opens the Access fi
 Run `powershell.exe -NoProfile -File scripts/install-tracker-refresh.ps1` once from the signed-in Tracker account to install or update its Windows task. The task runs at 3:20 a.m. Pacific on the Pacific-time workstation, checks again every 15 minutes through the day, and also checks at sign-in. After a successful daily import, those checks skip the source. A laptop that was off catches up after Windows sign-in, Docker startup, and PostgreSQL readiness. Web and API containers can be stopped during import. Success and failure details are recorded in `%LOCALAPPDATA%\Aviate Analytics\tracker-refresh.log`.
 
 The dashboard flags missing imports and stale snapshots one hour after each source's scheduled start. Freshness uses the current Pacific date independently of the selected outcomes date.
+
+With the Windows Tracker agent configured, managers can use **Data quality ? Source imports ? Import now** to queue both sources. The local Task Scheduler workflow above also remains available for workstation-based daily imports.
 
 **Historical reports** in Management lists the daily report saved after both sources refresh for the same Pacific date. The saved report includes its original periods and can be exported from the usual dashboard views. Days before archiving began or days with missed refreshes have no saved report. The Outcomes as of date on the live report continues to use the current source snapshots.
 

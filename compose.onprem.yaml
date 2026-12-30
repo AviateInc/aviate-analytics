@@ -1,0 +1,45 @@
+services:
+    web:
+        ports: !reset []
+        environment:
+            KEYCLOAK_ALLOW_HTTP: "false"
+            KEYCLOAK_INTERNAL_ORIGIN: ""
+            NODE_EXTRA_CA_CERTS: /run/aviate/ca.pem
+        volumes:
+            - ${AVIATE_TLS_DIR:?Set AVIATE_TLS_DIR}/ca.pem:/run/aviate/ca.pem:ro
+    keycloak:
+        ports: !reset []
+        command: [start, --import-realm]
+        environment:
+            KC_HTTP_ENABLED: "true"
+            KC_PROXY_HEADERS: xforwarded
+            KC_PROXY_TRUSTED_ADDRESSES: "${AVIATE_PROXY_ADDRESS:-172.30.58.2}"
+    proxy:
+        image: nginx:stable-alpine
+        environment:
+            AVIATE_APP_DNS: ${AVIATE_APP_DNS:?Set AVIATE_APP_DNS to the Analytics hostname}
+            AVIATE_IDENTITY_DNS: ${AVIATE_IDENTITY_DNS:?Set AVIATE_IDENTITY_DNS to the Keycloak hostname}
+            NGINX_ENVSUBST_FILTER: ^AVIATE_(APP|IDENTITY)_DNS$$
+        ports:
+            - "${AVIATE_LAN_IP:?Set AVIATE_LAN_IP to the internal interface IP}:443:443"
+        volumes:
+            - ./deploy/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+            - ${AVIATE_TLS_DIR:?Set AVIATE_TLS_DIR}:/run/aviate/tls:ro
+        networks:
+            default:
+                aliases:
+                    - ${AVIATE_IDENTITY_DNS:?Set AVIATE_IDENTITY_DNS to the Keycloak hostname}
+            identity:
+                ipv4_address: "${AVIATE_PROXY_ADDRESS:-172.30.58.2}"
+        depends_on:
+            web:
+                condition: service_started
+            keycloak:
+                condition: service_healthy
+        restart: unless-stopped
+networks:
+    identity:
+        ipam:
+            config:
+                - subnet: "${AVIATE_IDENTITY_SUBNET:-172.30.58.0/24}"
+                  ip_range: "${AVIATE_IDENTITY_DYNAMIC_RANGE:-172.30.58.128/25}"
