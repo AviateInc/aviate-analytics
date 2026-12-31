@@ -10,3 +10,5 @@ data/
 # .NET Tracker collector build output
 collectors/**/bin/
 collectors/**/obj/
+desktop/bin/
+desktop/obj/

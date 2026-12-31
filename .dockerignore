@@ -9,3 +9,5 @@ data
 
 collectors/**/bin
 collectors/**/obj
+desktop/bin
+desktop/obj

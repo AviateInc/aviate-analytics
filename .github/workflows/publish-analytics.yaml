@@ -1,0 +1,97 @@
+﻿name: Publish Aviate Analytics
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: aviate-analytics-on-premises
+    cancel-in-progress: false
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  persist-credentials: false
+            - name: Build and test the production image
+              run: |
+                  docker build --build-arg AVIATE_BUILD_ID="$GITHUB_SHA" -t aviate-analytics:local .
+                  docker run --rm aviate-analytics:local npm test
+            - name: Build the Windows desktop client
+              run: |
+                  docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src" -w /src \
+                      mcr.microsoft.com/dotnet/sdk:10.0 dotnet publish desktop/Aviate.Analytics.Desktop.csproj \
+                      -c Release -r win-x64 --self-contained true -p:DebugType=None -o desktop/bin/publish/win-x64
+            - name: Package the office desktop client
+              if: vars.AVIATE_DESKTOP_APP_ORIGIN != ''
+              env:
+                  AVIATE_DESKTOP_APP_ORIGIN: ${{ vars.AVIATE_DESKTOP_APP_ORIGIN }}
+              run: |
+                  python3 desktop/package_windows.py desktop/bin/publish/win-x64 "$RUNNER_TEMP/Aviate-Analytics-win-x64.zip" \
+                      --app-origin "$AVIATE_DESKTOP_APP_ORIGIN"
+            - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+              if: vars.AVIATE_DESKTOP_APP_ORIGIN != ''
+              with:
+                  name: analytics-windows
+                  path: ${{ runner.temp }}/Aviate-Analytics-win-x64.zip
+                  compression-level: 0
+                  if-no-files-found: error
+            - name: Stage the deployment artifact
+              run: |
+                  mkdir -p artifact/config/deploy
+                  docker image save aviate-analytics:local | gzip -1 > artifact/image.tar.gz
+                  cp compose.yaml compose.onprem.yaml artifact/config/
+                  cp deploy/nginx.conf.template artifact/config/deploy/
+                  cp -R keycloak artifact/config/
+            - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+              with:
+                  name: analytics-on-premises
+                  path: artifact/
+                  compression-level: 0
+                  if-no-files-found: error
+
+    deploy:
+        if: github.ref == 'refs/heads/main' && vars.AVIATE_ON_PREM_DEPLOY_PATH != ''
+        needs: build
+        runs-on: [self-hosted, linux, aviate-analytics-deploy]
+        environment: analytics-on-premises
+        timeout-minutes: 15
+        env:
+            AVIATE_DEPLOY_ROOT: ${{ vars.AVIATE_ON_PREM_DEPLOY_PATH }}
+        steps:
+            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+              with:
+                  name: analytics-on-premises
+                  path: artifact/
+            - name: Deploy and verify the release
+              shell: bash
+              run: |
+                  [[ "$AVIATE_DEPLOY_ROOT" = /* && -f "$AVIATE_DEPLOY_ROOT/.env" ]]
+                  [[ -f "$AVIATE_DEPLOY_ROOT/.env.local" ]]
+                  release="$AVIATE_DEPLOY_ROOT/releases/$GITHUB_SHA"
+                  mkdir -p "$release"
+                  cp -R artifact/config/. "$release/"
+                  ln -sfn "$AVIATE_DEPLOY_ROOT/.env" "$release/.env"
+                  ln -sfn "$AVIATE_DEPLOY_ROOT/.env.local" "$release/.env.local"
+                  docker image load --input artifact/image.tar.gz
+                  cd "$release"
+                  compose=(docker compose -p aviate-analytics -f compose.yaml -f compose.onprem.yaml --profile quotewerks-nightly)
+                  "${compose[@]}" config --quiet
+                  "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180
+                  "${compose[@]}" exec -T -e "EXPECTED_RELEASE=$GITHUB_SHA" web node --input-type=module -e '
+                      for (let i = 0; i < 15; i++) {
+                          try {
+                              const response = await fetch("http://127.0.0.1:3000/api/desktop-release", { signal: AbortSignal.timeout(2000) });
+                              if (response.ok && (await response.text()) === process.env.EXPECTED_RELEASE) process.exit(0);
+                          } catch {}
+                          await new Promise((resolve) => setTimeout(resolve, 2000));
+                      }
+                      process.exit(1);
+                  '

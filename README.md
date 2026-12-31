@@ -2,6 +2,8 @@
 
 Internal sales and contracting analytics for Aviate Enterprises, Inc. The dashboard can display synthetic fixtures or an imported QuoteWerks Desktop snapshot in PostgreSQL. The local Compose stack binds the dashboard and Keycloak to this workstation.
 
+The [Windows desktop client](desktop/README.md) connects to the same Analytics and Keycloak services. The [GitHub deployment workflow](deploy/on-premises.md#deploy-updates-from-github) publishes server feature updates to desktop users.
+
 ## Start locally (Docker Desktop or Docker Engine with Compose)
 
 ```powershell

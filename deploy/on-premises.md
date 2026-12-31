@@ -80,3 +80,12 @@ The Collection API uses two credentials with separate scopes.
 | `DELETE /api/collection/v1/tracker` | Tracker collector token and run ID | Report a failed Tracker run |
 
 Use **Data quality ? Source imports ? Import now** to queue both sources. QuoteWerks is due at **3:00 a.m. Pacific** and Tracker at **3:20 a.m. Pacific**. Failed scheduled jobs can retry after 15 minutes. A failed upload preserves the last successful snapshot. For logs, check `docker compose logs collection-api qw-nightly` and the Windows task account's `%LOCALAPPDATA%\Aviate Analytics\tracker-collector.log`.
+
+
+## Deploy updates from GitHub
+
+The repository's **Publish Aviate Analytics** workflow builds pushes to `main`. Install the initial on-premises stack first. Configure a dedicated Linux GitHub Actions runner with the `aviate-analytics-deploy` label and access to the production Docker engine. The runner needs outbound access to GitHub. Employee PCs continue to connect to Analytics over the LAN.
+
+Create the `analytics-on-premises` environment in the GitHub repository and limit deployment to the protected `main` branch. Set the repository variable `AVIATE_ON_PREM_DEPLOY_PATH` to the deployment root containing the production `.env` and `.env.local` on the runner. Use an absolute `AVIATE_TLS_DIR` in `.env`. Keep the base PostgreSQL, Redis, Keycloak, and Nginx images preloaded on the deployment host. Use the existing `aviate-analytics` Compose project name to keep its database volumes.
+
+The runner keeps deployment configuration by commit, loads the built image, starts the Docker services, and checks the release ID returned by the web service. Keep the deployment directory and its secrets accessible only to the deployment account. Desktop clients receive feature releases from this internal service. See the [Windows desktop setup](../desktop/README.md) for installation.
